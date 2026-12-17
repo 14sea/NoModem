@@ -1,0 +1,6 @@
+# Words scripts/lab/privacy_scan.sh must never find in a tree you publish: one extended regex per line, lines
+# starting with # are skipped. Put your own lab's values here (frequencies, cell number, network code, area code,
+# cell identity, addresses). The crystal values of lab_cell/sdkconfig.cell and the MAC in board_mac are added
+# by the script itself. Examples (commented out):
+# \b2140(\.0)?\b
+# \bPCI 37\b

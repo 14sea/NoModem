@@ -1,0 +1,7 @@
+menu "cell_scan"
+    config CELL_SCAN_RX_ONLY
+        bool
+        default y
+        help
+            Marks a receive-only image (scripts/lab/fly.sh SCAN=1 flies it without the lab cell or a SIM).
+endmenu

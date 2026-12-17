@@ -1,0 +1,43 @@
+name: Board report
+description: How the firmware works on your ESP32-S3 board (variant, antenna, crystal, bands).
+labels: ["board report"]
+body:
+  - type: input
+    id: module
+    attributes:
+      label: Module and board
+      description: The module (e.g. ESP32-S3-WROOM-1 N8R2) and the dev board.
+    validations:
+      required: true
+  - type: dropdown
+    id: antenna
+    attributes:
+      label: Antenna
+      options:
+        - PCB antenna (WROOM-1)
+        - External antenna on U.FL (WROOM-1U)
+        - Cabled to a lab cell
+    validations:
+      required: true
+  - type: input
+    id: ppb
+    attributes:
+      label: Crystal correction
+      description: What `xtal` prints after a scan (ppb). Run a second scan and give both if they differ.
+      placeholder: "e.g. 9617 and 9640"
+  - type: input
+    id: bands
+    attributes:
+      label: Bands with cells found
+      description: The `band` column of your scans (just the numbers).
+      placeholder: "e.g. 1, 3, 7"
+  - type: input
+    id: version
+    attributes:
+      label: Firmware version
+      description: The first line the board prints.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Heat, resets, USB trouble, a band the board never hears. Please leave out cell identities and area codes.

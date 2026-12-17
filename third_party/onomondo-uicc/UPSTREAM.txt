@@ -1,0 +1,7 @@
+Upstream: https://github.com/onomondo/onomondo-uicc
+Commit: 74886dcd73e3b0a3a5431cf1def06006e854de1c (v2.5.1); licence GPL-3.0 (LICENSE)
+Files: utils/ss_profile.c, src/softsim/milenage/milenage{,_usim}.{c,h}, the software AES
+(src/softsim/crypto/aes-internal{,-enc}.c) and the headers they include, copied byte-identical with their
+upstream paths on 2026-12-09. Do not edit; re-copy from a new pin instead.
+Licences as in each file header: GPL-3.0 (LICENSE); the hostap-derived Milenage and AES files are also
+offered under BSD (BSD-3-Clause, the upstream licence text file).

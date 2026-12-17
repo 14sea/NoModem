@@ -1,0 +1,58 @@
+# sdkconfig.lte: the project settings the LTE radio needs on the ESP32-S3. Add this file to your project's
+# SDKCONFIG_DEFAULTS, before your own defaults (apps/lte_sockets/CMakeLists.txt shows the line). The radio timing
+# was calibrated with these settings. Your app also needs an app partition of 1.5 MB or more.
+CONFIG_IDF_TARGET="esp32s3"
+# clock, tick, cores (timing code hard-codes 240 cycles/us; IDF defaults are 160 MHz and 100 Hz)
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_FREERTOS_HZ=1000
+# CONFIG_FREERTOS_UNICORE is not set
+# CONFIG_PM_ENABLE is not set
+# the main task on core 0 (the radio task holds core 1 for a whole link)
+CONFIG_ESP_MAIN_TASK_AFFINITY_CPU0=y
+# caches: I 32 KB / 8-way / 32 B (with 32 KB and QIO flash a staged block is about 20 % faster than with 16 KB,
+# for 16 KB less heap), D 32 KB / 8-way / 32 B
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_8WAYS=y
+CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_32B=y
+CONFIG_ESP32S3_DATA_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_8WAYS=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_32B=y
+# PHY: full calibration at every boot, nothing saved to flash
+# CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE is not set
+CONFIG_ESP_PHY_RF_CAL_FULL=y
+# gain / TX-enable functions (librftest: force_rx_gain, force_tx_gain, force_txon_mode)
+CONFIG_ESP_PHY_ENABLE_CERT_TEST=y
+# periodic PHY adjustment off ("experimental" option; needs ESP_PHY_DEBUG)
+CONFIG_ESP_PHY_DEBUG=y
+CONFIG_ESP_PHY_DISABLE_PLL_TRACK=y
+# keep the USB PHY alive through PHY calibration: the console and the recovery path depend on it
+CONFIG_ESP_PHY_ENABLE_USB=y
+# console = built-in USB-Serial-JTAG, nothing else
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# Interrupt watchdog: both cores, 300 ms (longest interrupts-off window today about 9 ms, worst case 30 ms).
+CONFIG_ESP_INT_WDT=y
+CONFIG_ESP_INT_WDT_TIMEOUT_MS=300
+CONFIG_ESP_INT_WDT_CHECK_CPU1=y
+# Task watchdog: 30 s, panic. The idle check runs on core 0 only: the "lte" radio task holds core 1 for a
+# whole sign-in or link (up to about 60 s).
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=30
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=y
+# CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1 is not set
+# IDF's timer task stays on core 0, away from the radio task
+CONFIG_ESP_TIMER_TASK_AFFINITY_CPU0=y
+# size-optimised image (the PHY hot files set -O2/-O3 themselves); flash: qio, 80 MHz, 4 MB
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# lwIP trimmed for a slow raw-IP LTE link: IPv4 only (no RS/MLD/AAAA on the uplink), no DHCP server, 4 sockets
+# (raise it if you need more), lwIP's task on core 0 (the radio task holds core 1 for a whole link).
+CONFIG_LWIP_IPV6=n
+CONFIG_LWIP_DHCPS=n
+CONFIG_LWIP_MAX_SOCKETS=4
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y

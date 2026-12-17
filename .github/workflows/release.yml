@@ -1,0 +1,71 @@
+# Builds the receive-only cell scanner (apps/cell_scan) and attaches it to a GitHub release. Only the scanner:
+# no lab builds, nothing from private/. Runs by hand (Actions tab) or on a tag v*.
+name: release cell_scan
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (apps/cell_scan/CMakeLists.txt sets -ffile-prefix-map: no build paths in the image)
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          cd apps/cell_scan
+          idf.py -B build set-target esp32s3
+          idf.py -B build build
+      - name: Merge into one image, collect the web flasher parts
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh"
+          b=apps/cell_scan/build
+          mkdir -p out
+          (cd $b && python -m esptool --chip esp32s3 merge-bin -o ../../../out/cell_scan-merged.bin @flash_args)
+          cp $b/bootloader/bootloader.bin $b/partition_table/partition-table.bin $b/cell_scan.bin out/
+          cp docs/flash/index.html docs/flash/manifest.json out/
+          sed -i "s/\"version\": \"dev\"/\"version\": \"${GITHUB_REF_NAME}\"/" out/manifest.json
+          (cd out && sha256sum *.bin > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cell_scan
+          path: out/
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/cell_scan-merged.bin
+            out/bootloader.bin
+            out/partition-table.bin
+            out/cell_scan.bin
+            out/SHA256SUMS
+          body: |
+            Receive-only LTE cell scanner for ESP32-S3 WROOM boards (no transmit code).
+            One file: `esptool.py --chip esp32s3 write_flash 0x0 cell_scan-merged.bin` (this also clears the stored
+            crystal value; the next scan measures it again). Or the three parts at 0x0, 0x8000 and 0x10000.
+  # The browser flasher (docs/flash with the images) on GitHub Pages: only when the owner has enabled Pages and set
+  # the repository variable FLASH_PAGES to true.
+  pages:
+    needs: build
+    if: vars.FLASH_PAGES == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cell_scan
+          path: site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4

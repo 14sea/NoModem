@@ -1,0 +1,3 @@
+# Only for scripts/gen_*.py (regenerating tables); the firmware and scripts/load_sim.py need none of this.
+numpy==2.5.5
+scipy==1.18.1

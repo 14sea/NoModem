@@ -1,0 +1,49 @@
+menu "LTE network interface"
+
+    config LTE_NETIF_ALLOW_TX
+        bool "The radio may transmit"
+        default n
+        help
+            LTE uses licensed frequencies. Say yes only in a shielded lab, with the board cabled to a test
+            tower you are authorized to use and permission to transmit on its band. With no,
+            lte_netif_start refuses (ESP_ERR_NOT_ALLOWED) and nothing is ever sent. This is the default of
+            the allow_tx field of LTE_NETIF_CONFIG_DEFAULT().
+
+    config LTE_NETIF_TX_GAIN
+        int "Board: transmit gain step"
+        range 0 17
+        default 17
+        help
+            The transmit gain while a sign-in or a link runs: steps 0 to 17, about 1.9 dB per step at the
+            top. The default 17 is the S3's maximum; the spare power matters for wider blocks, which spread
+            the same power over more PRBs.
+
+    config LTE_NETIF_RETRY_FAST
+        int "Failed sign-ins in a row before a wait"
+        range 1 255
+        default 10
+        help
+            Many sign-ins fail, and a failed one mostly ends within a second, so failures are retried at
+            once. After every this many in a row the library waits once (next option), then tries again.
+
+    config LTE_NETIF_RETRY_WAIT_S
+        int "Length of that wait (seconds)"
+        range 1 3600
+        default 10
+        help
+            Also the wait after the network refused the SIM or the subscriber (three refusals in a row
+            stop the library).
+
+    config LTE_NETIF_DEAD_LINK_S
+        int "Give up a link that brings nothing down (seconds, 0 = never)"
+        range 0 60
+        default 15
+        help
+            A link with an address either answers or may stay silent for the rest of its minute. When 3 or
+            more packets were handed to the link and nothing came down for this many seconds, the library
+            ends the link and signs in again; TCP connections on it are closed.
+            A peer that does not answer looks the same, so the time doubles with every link in a row
+            ended this way. Set 0 for an application that only sends, or that talks to peers that may
+            stay silent.
+
+endmenu

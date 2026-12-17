@@ -1,0 +1,42 @@
+name: Bug
+description: Something does not work as described.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Logs can carry private values: hide cell identities, area codes (TAC), IP addresses and anything from your
+        SIM profile before you paste. Never post a SIM profile or its keys.
+  - type: dropdown
+    id: app
+    attributes:
+      label: Firmware
+      options:
+        - cell_scan (scanner)
+        - lte_sockets (lab)
+        - mhz20 (lab)
+        - my own app on lte_netif
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The first line the board prints, or the git commit.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Console output (private values hidden)
+      render: text
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again

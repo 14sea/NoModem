@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ESP32-S3 LTE cell scanner: flash from the browser</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+body { font-family: system-ui, sans-serif; max-width: 42em; margin: 2em auto; padding: 0 1em; line-height: 1.5; }
+code, pre { background: #f2f2f2; padding: 0 .3em; }
+.note { border-left: 4px solid #e0a000; padding: .2em 1em; background: #fff8e0; }
+</style>
+</head>
+<body>
+<h1>📡 ESP32-S3 LTE cell scanner</h1>
+<p>Turns an ESP32-S3 WROOM board into a receive-only LTE cell scanner: it lists the LTE cells around you and
+measures the board's crystal. No SIM, no lab. The firmware contains no transmit code.</p>
+<ol>
+<li>Use Chrome or Edge on a computer. Plug the board into its native USB port (often marked "USB").</li>
+<li>Press the button and pick the board's port.</li>
+<li>Then press "Logs &amp; console" (or open any serial terminal) and type <code>scan</code> at the <code>lte&gt;</code> prompt.</li>
+</ol>
+<esp-web-install-button manifest="manifest.json">
+  <span slot="unsupported">This browser cannot flash boards: use Chrome or Edge on a computer.</span>
+  <span slot="not-allowed">Flashing needs a secure page (https).</span>
+</esp-web-install-button>
+<p>When it asks whether to erase the device, leave the box unticked: the crystal value measured earlier then stays.</p>
+<p class="note">🔒 A scan tells where you are (cell identity, area code and operator). Hide them before you post one.</p>
+<p>Source, docs and the firmware for a lab: the project's repository (README). Licence AGPL-3.0.</p>
+</body>
+</html>
