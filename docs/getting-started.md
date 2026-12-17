@@ -9,7 +9,7 @@ Two ways in: **with just a board** (the cell scanner: receive only, no SIM, work
 code (the build checks the image and stops if any is linked), so an antenna is fine here. Receiving the broadcast
 part of LTE is allowed in most countries; check your local rules.
 
-You need an ESP32-S3 WROOM dev kit with 4 MB flash or more and its native USB port (often marked "USB"). The PCB
+You need any ESP32-S3 board with 4 MB flash or more (a WROOM dev kit is the easiest) and its native USB port (often marked "USB"). The PCB
 antenna hears strong cells; a "-1U" kit with an external antenna hears more.
 
 **Flash it** from the browser: open the project's flash page (`docs/flash/`, published with the releases) in

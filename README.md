@@ -1,14 +1,19 @@
 <div align="center">
 
-# LTE on a $5 ESP32-S3
+# NoModem: LTE on a $5 ESP32-S3
 
 **No modem chip. No SIM card. A real mobile network and real data.**
 
-![chip](https://img.shields.io/badge/chip-ESP32--S3_WROOM-blue)
+![chip](https://img.shields.io/badge/chip-any_ESP32--S3-blue)
 ![framework](https://img.shields.io/badge/ESP--IDF-6.1.1-blue)
 ![10 MHz](https://img.shields.io/badge/10_MHz-working-brightgreen)
 ![20 MHz](https://img.shields.io/badge/20_MHz-experimental-orange)
 ![licence](https://img.shields.io/badge/licence-AGPL--3.0-lightgrey)
+
+<img src="docs/img/devkitc-1.jpg" alt="ESP32-S3-DevKitC-1, a simple ESP32-S3 dev board" height="260">&nbsp;&nbsp;&nbsp;<img src="docs/img/s3-board.jpg" alt="Our development board, built around an ESP32-S3-WROOM-1U module" height="260">
+
+<sub><b>Any ESP32-S3 should do.</b> Left: a plain dev kit (photo: Espressif). Right: our own board, built around an
+ESP32-S3-WROOM-1U;<br>its extra parts only helped debugging. Tried another board? [Tell us](../../issues/new?template=board-report.yml).</sub>
 
 </div>
 
@@ -28,8 +33,9 @@ An ESP32-S3 normally does Wi-Fi and Bluetooth. This project turns its radio into
 
 ### All you need: an ESP32-S3 and a SoftSIM
 
-A SoftSIM is a SIM profile as a file, for example from [Monogoto](https://monogoto.io) (the one we test with) or
-[Onomondo](https://onomondo.com). No modem, no SIM card, no extra hardware.
+The chip itself does everything, so no special board is needed (a dev kit with a USB port is the easiest).
+A SoftSIM is a SIM profile as a file, for example from [Monogoto](https://monogoto.io) (the
+one we test with) or [Onomondo](https://onomondo.com). No modem, no SIM card, no extra hardware.
 The board alone already runs the **cell scanner**, which only listens. Connecting transmits on licensed
 frequencies: test lab only ([see below](#connect-to-a-real-network-lab)).
 
@@ -41,39 +47,6 @@ lte> scan 1
 crystal: 9617 ppb (cell at 2140.0 MHz, PCI 37), stored
 ```
 <sub>The cell scanner (example values).</sub>
-
-## Why this is hard
-
-A phone has a modem chip that does LTE in dedicated hardware. Here a $5 microcontroller does all of it in
-software, on a radio that was built for Wi-Fi:
-
-| Challenge | What the S3 does |
-|---|---|
-| **Raw radio** | The Wi-Fi chip normally hides its radio behind a fixed Wi-Fi modem. We bypass it: raw I/Q samples in (16 to 40 million per second), raw I/Q samples out of its 40 MS/s DAC, tuned to LTE bands instead of Wi-Fi. |
-| **Tiny computer** | Two 240 MHz cores and 512 KB of internal RAM do the work of a modem: FFTs, channel estimation, decoding, and building the uplink signal. |
-| **Hard real time** | LTE runs in 1 ms steps. When the tower gives an uplink slot, the answer must go out exactly 4 ms later, timed to the CPU cycle. |
-| **Imprecise clock** | The board's crystal is a few ppm off: too much for LTE. The software measures and corrects it on the tower's signal. |
-| **The whole stack** | PHY, MAC, RLC, PDCP, RRC, NAS, SIM authentication (Milenage) and encryption, then lwIP for ordinary sockets. |
-
-More in [How it works](docs/how-it-works.md).
-
-## What it does today
-
-**Proven on the board:** 24 of 24 runs in the latest test signed in with the SoftSIM, got an IP address from the
-operator and exchanged DNS, UDP and TCP traffic through its network (the data shows up on the SIM's account).
-The radio side is always a lab cell connected to the operator's core network, never a public tower.
-
-| Connecting (SoftSIM) | Just the board |
-|---|---|
-| ✅ Signs in to an LTE network with a SoftSIM (real SIM authentication) | ✅ Cell scanner: band, cell id, width, operator, area code |
-| ✅ Secured like a phone (NAS + AS security) | ✅ Crystal calibrates itself on a cell |
-| ✅ Real IP address and DNS server from the operator | ✅ Signal meter to place an antenna |
-| ✅ `getaddrinfo()`, UDP and TCP sockets | |
-| ✅ Standard `esp_netif`: your lwIP code works unchanged | |
-| ✅ Reconnects by itself when a link ends | |
-| 🧪 20 MHz cells: connects on most tries | |
-
-<sub>Scanner: proven on lab cells; a receive-only run with an antenna is next.</sub>
 
 ## Try it in 5 minutes
 
@@ -102,16 +75,19 @@ selftest: 30 cells, 0 wrong; noise only: 0 phantoms of 10; per burst: search 41 
 lte> scan 1
 ```
 
-You get the table at the top of this page, and the board's crystal is measured and stored for every firmware
+You get a table like the one above, and the board's crystal is measured and stored for every firmware
 here. Then try `lock 2140.0` for a live signal meter, `xtal` to see the crystal value.
 
-<details>
-<summary><b>The table is empty?</b></summary>
+### Tips
 
-- Go near a window, or use a board with an external antenna connector (WROOM-1U) and an antenna.
-- Try the other bands: `scan 3`, `scan 7`, or `scan` for all.
-- Run `selftest`: if it says `0 wrong`, the board is fine and there is just no cell in reach.
-</details>
+<p align="center"><img src="docs/img/s3-antenna.jpg" alt="ESP32-S3 board with a flat wide-band antenna" width="600"><br>
+<sub>A scanning setup: the board and a cheap flat wide-band antenna on its antenna connector.</sub></p>
+
+- **Antenna:** a board with an antenna connector (WROOM-1U) and a wide-band antenna, like in the photo, should
+  hear more cells than a built-in antenna.
+- **Empty table?** Go near a window, try the other bands (`scan 3`, `scan 7`, or `scan` for all), and run
+  `selftest`: if it says `0 wrong`, the board is fine and there is just no cell in reach.
+- **Live signal:** `lock <MHz>` prints the signal every second: handy to place the antenna.
 
 <details>
 <summary><b>Full scan example, JSON lines, signal meter</b></summary>
@@ -147,6 +123,39 @@ lock: PCI  37 signal  -46.2 dB (relative) SNR  11.0 dB [###########.........] of
 
 > **Privacy:** a scan tells where you are. Cell identity + area code + operator point to the towers around you.
 > Hide them before you post a scan.
+
+## Why this is hard
+
+A phone has a modem chip that does LTE in dedicated hardware. Here a $5 microcontroller does all of it in
+software, on a radio that was built for Wi-Fi:
+
+| Challenge | What the S3 does |
+|---|---|
+| **Raw radio** | The Wi-Fi chip normally hides its radio behind a fixed Wi-Fi modem. We bypass it: raw I/Q samples in (16 to 40 million per second), raw I/Q samples out of its 40 MS/s DAC, tuned to LTE bands instead of Wi-Fi. |
+| **Tiny computer** | Two 240 MHz cores and 512 KB of internal RAM do the work of a modem: FFTs, channel estimation, decoding, and building the uplink signal. |
+| **Hard real time** | LTE runs in 1 ms steps. When the tower gives an uplink slot, the answer must go out exactly 4 ms later, timed to the CPU cycle. |
+| **Imprecise clock** | The board's crystal is a few ppm off: too much for LTE. The software measures and corrects it on the tower's signal. |
+| **The whole stack** | PHY, MAC, RLC, PDCP, RRC, NAS, SIM authentication (Milenage) and encryption, then lwIP for ordinary sockets. |
+
+More in [How it works](docs/how-it-works.md).
+
+## What it does today
+
+**Proven on the board:** 24 of 24 runs in the latest test signed in with the SoftSIM, got an IP address from the
+operator and exchanged DNS, UDP and TCP traffic through its network (the data shows up on the SIM's account).
+The radio side is always a lab cell connected to the operator's core network, never a public tower.
+
+| Connecting (SoftSIM) | Just the board |
+|---|---|
+| ✅ Signs in to an LTE network with a SoftSIM (real SIM authentication) | ✅ Cell scanner: band, cell id, width, operator, area code |
+| ✅ Secured like a phone (NAS + AS security) | ✅ Crystal calibrates itself on a cell |
+| ✅ Real IP address and DNS server from the operator | ✅ Signal meter to place an antenna |
+| ✅ `getaddrinfo()`, UDP and TCP sockets | |
+| ✅ Standard `esp_netif`: your lwIP code works unchanged | |
+| ✅ Reconnects by itself when a link ends | |
+| 🧪 20 MHz cells: connects on most tries | |
+
+<sub>Scanner: proven on lab cells; a receive-only run with an antenna is next.</sub>
 
 ## Connect to a real network (lab)
 
@@ -277,6 +286,8 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 - **One cell per build** for connecting: its frequency and cell number are build settings, with tables made for
   that cell number ([your cell](docs/getting-started.md#your-cell)). At 10 MHz the random access follows the
   cell's settings (preamble made on the chip; PRACH configurations 0-15); at 20 MHz it is fixed (configuration 3).
+- **Boards:** tested on our ESP32-S3-WROOM-1U board. Any ESP32-S3 with 4 MB flash or more should work (same chip
+  and radio); modules with octal flash may need another flash mode in `menuconfig`.
 - **Crystal correction per board:** run the scanner once (it stores the value), or set `LTE_BOARD_XTAL_PPB`.
 - **The scanner** received cells in bands 1, 3 and 7 so far. The radio also tunes to 1840-1880, 1930-2020,
   2110-2200, 2350-2360 and 2620-2690 MHz (all or part of bands 2, 4, 23, 25, 30, 66, 70): untested. It names TDD
@@ -318,3 +329,4 @@ anything you build on it, even when it is only used over a network. Parts come f
 [srsRAN 4G](https://github.com/srsran/srsRAN_4G) (AGPL-3.0) and [ESPARGOS esp-sdr](https://github.com/ESPARGOS/esp-sdr)
 (GPL-3.0-or-later, `components/esp_sdr`). Thanks to [esp-sdr-zephyr](https://github.com/cyber-murmel/esp-sdr-zephyr),
 the port this project started from. See each file's SPDX header and [third_party/README.md](third_party/README.md).
+The dev board photo `docs/img/devkitc-1.jpg` is Espressif's ([esp-dev-kits](https://github.com/espressif/esp-dev-kits), Apache-2.0).

@@ -16,3 +16,6 @@ into an AGPL-3.0 program. Outside this folder, `components/esp_sdr` stays GPL-3.
 [esp-sdr-zephyr](https://github.com/cyber-murmel/esp-sdr-zephyr) port this project started from), and the files of
 `components/lte_phy` and `components/lte20` that carry srsRAN's copyright line are derived from srsRAN code
 (AGPL-3.0).
+
+The photo `docs/img/devkitc-1.jpg` (ESP32-S3-DevKitC-1) is from Espressif's
+[esp-dev-kits](https://github.com/espressif/esp-dev-kits) documentation (Apache-2.0), cropped and resized.
