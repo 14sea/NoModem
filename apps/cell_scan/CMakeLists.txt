@@ -13,7 +13,10 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 idf_build_set_property(MINIMAL_BUILD ON)
 # No home paths in the image or its debug info (the release workflow publishes it).
 get_filename_component(repo "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)
-foreach(map "$ENV{HOME}=~" "$ENV{IDF_PATH}=/IDF" "${repo}=.") # the last match wins
+# Forward slashes: a Windows path such as C:\esp\... would read as escapes ("\e") inside a CMake string.
+file(TO_CMAKE_PATH "$ENV{HOME}" home_dir)
+file(TO_CMAKE_PATH "$ENV{IDF_PATH}" idf_dir)
+foreach(map "${home_dir}=~" "${idf_dir}=/IDF" "${repo}=.") # the last match wins
   if(NOT map MATCHES "^=")
     idf_build_set_property(COMPILE_OPTIONS "-ffile-prefix-map=${map}" APPEND)
   endif()
