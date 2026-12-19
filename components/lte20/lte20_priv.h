@@ -10,8 +10,20 @@
 typedef float complex cf;
 
 #define L20_NFFT 2048
-#define L20_NSC 1200
-#define L20_NCRS 200          /* CRS per port and symbol */
+/* The cell's PRBs: 100, or 75 or 100 from lte20_cell_set() (any-cell builds); subcarriers and CRS per port and
+ * symbol follow. Arrays take the 100 PRB maximum. */
+#if CONFIG_LTE_PHY_ANY_CELL
+extern int l20_nprb;
+#define L20_NPRB l20_nprb
+#else
+#define L20_NPRB LTE20_NPRB
+#endif
+#define L20_NSC (12 * L20_NPRB)
+#define L20_NCRS (2 * L20_NPRB)
+#define L20_NSC_MAX (12 * LTE20_NPRB)
+#define L20_NCRS_MAX (2 * LTE20_NPRB)
+/* Bits of a localized allocation (RIV), ceil(log2(N (N + 1) / 2)): 13 at 100 PRB, 12 at 75; DCI 0/1A: 15 more. */
+#define L20_RIV_BITS (L20_NPRB > 90 ? 13 : 12)
 #define L20_UP 96             /* 30.72 = 40 * 96 / 125 */
 #define L20_DOWN 125
 #define L20_ADV 12            /* FFT window start, 30.72 MS/s samples inside the cyclic prefix */
@@ -99,10 +111,13 @@ static inline cf l20_at(const int16_t *buf, int sc)
 	return (float)p[0] + (float)p[1] * I;
 }
 
+/* The subcarrier-to-bin map for L20_NSC (lte20_init, lte20_cell_set). */
+void l20_bins(void);
+
 /* CRS of one port in symbol l of slot ns (ports 0/1: l 0 or 4; ports 2/3: l 1): pilot m at subcarrier 6 m + *first, h[m] = y conj(r). */
-void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf h[L20_NCRS], int *first);
+void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf *h, int *first);
 /* Smooth pilot estimates in place (3 taps). */
-void l20_crs_smooth(cf h[L20_NCRS]);
+void l20_crs_smooth(cf *h);
 /* The channel of a port at subcarrier k from its pilots (first as l20_crs gave it). */
 static inline cf l20_h(const cf *h, int first, int k)
 {
@@ -129,10 +144,10 @@ static inline void l20_sfbc(cf ra, cf rb, cf h0a, cf h1a, cf h0b, cf h1b, float 
 
 /* What lte20_control() leaves for lte20_pdsch() on the same capture. */
 struct l20_control_state {
-	cf h0[L20_NCRS], h1[L20_NCRS]; /* symbol 0, smoothed */
+	cf h0[L20_NCRS_MAX], h1[L20_NCRS_MAX]; /* symbol 0, smoothed */
 	int first0, first1;
 #if CONFIG_LTE_PHY_ANY_CELL
-	cf *h2, *h3; /* 4 ports (L20_NCRS each, lte20_init): symbol 1's, turned back to symbol 0's phase, smoothed */
+	cf *h2, *h3; /* 4 ports (L20_NCRS_MAX each, lte20_init): symbol 1's, turned back to symbol 0's phase, smoothed */
 	int first2, first3;
 #endif
 	int shift;

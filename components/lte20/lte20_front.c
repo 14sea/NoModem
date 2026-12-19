@@ -20,6 +20,9 @@ struct l20_mem l20;
 struct l20_control_state l20_cs;
 float l20_cfo_hz;
 int l20_pci = LTE20_PCI, l20_ports = 2;
+#if CONFIG_LTE_PHY_ANY_CELL
+int l20_nprb = LTE20_NPRB;
+#endif
 
 void lte20_set_cfo(float hz)
 {
@@ -51,11 +54,11 @@ int lte20_init(void)
 	const size_t fft_bytes = 2U * L20_NFFT * sizeof(int16_t);
 	const size_t tables = L20_NFFT * sizeof(int16_t) + sizeof(l20_resamp_groups) + sizeof(l20_resamp_step) +
 			      L20_TRACE_BYTES;
-	size_t rest = L20_NSC * sizeof(uint16_t) + L20_PDCCH_BITS + L20_PDCCH_BITS / 8;
+	size_t rest = L20_NSC_MAX * sizeof(uint16_t) + L20_PDCCH_BITS + L20_PDCCH_BITS / 8;
 #if CONFIG_LTE_PHY_ANY_CELL
 	const size_t rest_h = (rest + 15U) & ~(size_t)15U; /* then ports 2 and 3's channels */
 
-	rest = rest_h + 2U * L20_NCRS * sizeof(cf);
+	rest = rest_h + 2U * L20_NCRS_MAX * sizeof(cf);
 #endif
 	uint8_t *block[L20_BUFS + 2];
 
@@ -78,11 +81,11 @@ int lte20_init(void)
 	l20.rs_step = step;
 	l20.trace = (uint8_t *)(step + 24);
 	l20.bin = (uint16_t *)block[L20_BUFS + 1];
-	l20.soft = (int8_t *)(l20.bin + L20_NSC);
+	l20.soft = (int8_t *)(l20.bin + L20_NSC_MAX);
 	l20.scramble = (uint8_t *)l20.soft + L20_PDCCH_BITS;
 #if CONFIG_LTE_PHY_ANY_CELL
 	l20_cs.h2 = (cf *)(block[L20_BUFS + 1] + rest_h);
-	l20_cs.h3 = l20_cs.h2 + L20_NCRS;
+	l20_cs.h3 = l20_cs.h2 + L20_NCRS_MAX;
 #endif
 	/* esp-dsp's dsps_gen_w_r2_sc16 + bit_rev layout: entry j = cos, sin of 2 pi rev(j) / N, Q15. */
 	for (unsigned j = 0; j < L20_NFFT / 2; j++) {
@@ -91,13 +94,20 @@ int lte20_init(void)
 		w[2U * j] = (int16_t)(32767.0f * cosf(a));
 		w[2U * j + 1U] = (int16_t)(32767.0f * sinf(a));
 	}
-	for (unsigned i = 0; i < L20_NSC; i++) {
-		const unsigned bin = i < L20_NSC / 2 ? L20_NFFT - L20_NSC / 2 + i : i - L20_NSC / 2 + 1U;
+	l20_bins();
+	l20.w = w;
+	return 0;
+}
+
+void l20_bins(void)
+{
+	const unsigned nsc = (unsigned)L20_NSC;
+
+	for (unsigned i = 0; i < nsc; i++) {
+		const unsigned bin = i < nsc / 2 ? L20_NFFT - nsc / 2 + i : i - nsc / 2 + 1U;
 
 		l20.bin[i] = (uint16_t)rev_bits(bin, 11);
 	}
-	l20.w = w;
-	return 0;
 }
 
 /* The capture's words */
@@ -256,14 +266,14 @@ void l20_stream_close(struct l20_stream *s)
 
 /* CRS */
 
-void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf h[L20_NCRS], int *first)
+void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf *h, int *first)
 {
-	/* 36.211 6.10.1: m' = m + 110 - 100; v = 0 or 3 by port and symbol. */
-	enum { skip = 2 * (110 - LTE20_NPRB) };
+	/* 36.211 6.10.1: m' = m + 110 - N; v = 0 or 3 by port and symbol. */
+	const int skip = 2 * (110 - L20_NPRB);
 	/* Ports 0/1: 0 or 3 by symbol; ports 2/3 (symbol 1): 3 (ns mod 2), and 3 more for port 3. */
 	const unsigned v = port < 2U ? ((port == 0U) == (l == 0U) ? 0U : 3U) : (3U * (port - 2U) + 3U * (ns % 2U)) % 6U;
 	const int k0 = (int)((v + L20_VSHIFT) % 6U);
-	float seq[skip + 2 * L20_NCRS];
+	float seq[2 * 110 + 2 * LTE20_NPRB]; /* skip + 2 L20_NCRS at most */
 	srsran_sequence_state_t state;
 
 	srsran_sequence_state_init(&state, 1024U * (7U * (ns + 1U) + l + 1U) * (2U * (unsigned)l20_pci + 1U) +
@@ -278,7 +288,7 @@ void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf h[L2
 	*first = k0;
 }
 
-void l20_crs_smooth(cf h[L20_NCRS])
+void l20_crs_smooth(cf *h)
 {
 	cf prev = h[0];
 

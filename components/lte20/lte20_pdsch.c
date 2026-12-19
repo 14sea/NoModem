@@ -30,7 +30,8 @@ static bool centre_reserved(unsigned sf, int l)
 	return (sf == 0U || sf == 5U) && ((l >= 5 && l <= 6) || (sf == 0U && l >= 7 && l <= 10));
 }
 
-enum { centre_lo = (LTE20_NPRB / 2 - 3) * 12, centre_hi = (LTE20_NPRB / 2 + 3) * 12 };
+#define centre_lo ((L20_NPRB / 2 - 3) * 12)
+#define centre_hi ((L20_NPRB / 2 + 3) * 12)
 
 /* Rate dematching of the turbo code (one code block, no filler), as dl_rar.c */
 #define NCOLS_RM 32
@@ -241,7 +242,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	srsran_cbsegm_t seg;
 	int lo = grant->rb_start, hi = lo;
 
-	for (int p = lo; p < LTE20_NPRB; p++) {
+	for (int p = lo; p < L20_NPRB; p++) {
 		if (grant->prb[p / 32] & (1U << (p % 32))) hi = p + 1;
 	}
 	if (!cs->valid || cs->start != start || cs->sf != sf || cfi < 1 || cfi > 3 || hi <= lo || grant->tbs == 0U) {
@@ -270,7 +271,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	int norder = 0;
 
 	_Static_assert(4 * (4 * LTE20_NPRB + 2) * 2 * sizeof(int16_t) <= 2U * L20_NFFT * sizeof(int16_t), "grid");
-	_Static_assert(L20_NCRS * sizeof(cf) <= L20_PDCCH_BITS, "pilots");
+	_Static_assert(L20_NCRS_MAX * sizeof(cf) <= L20_PDCCH_BITS, "pilots");
 	memset(pil, 0, 4U * (size_t)np * 2U * sizeof(int16_t));
 #define PIL(slot, port, g) (pil + (((slot) * 2 + (port)) * np + (g)) * 2)
 	order[norder++] = 4;
