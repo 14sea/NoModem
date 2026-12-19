@@ -29,6 +29,7 @@ struct cell {
 	bool xtal_ok;		/* ppb from the CRS sync (precise), not only the PSS */
 	bool weak;		/* a weak SSS: kept only with a MIB */
 	bool sib1;
+	bool sib1_no_mem; /* 20 MHz: no memory for the decoder (no PSRAM) */
 	struct sib1_info si;
 };
 

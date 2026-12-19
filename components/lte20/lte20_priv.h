@@ -15,7 +15,14 @@ typedef float complex cf;
 #define L20_UP 96             /* 30.72 = 40 * 96 / 125 */
 #define L20_DOWN 125
 #define L20_ADV 12            /* FFT window start, 30.72 MS/s samples inside the cyclic prefix */
-#define L20_VSHIFT (LTE20_PCI % 6)
+/* The cell's PCI and antenna ports: LTE20_PCI and 2, or set by lte20_cell_set() (any-cell builds). */
+extern int l20_pci, l20_ports;
+#define L20_VSHIFT (l20_pci % 6)
+#if CONFIG_LTE_PHY_ANY_CELL
+#define L20_FOUR (l20_ports == 4)
+#else
+#define L20_FOUR 0
+#endif
 #define L20_BUFS 3
 
 /* The subframe start nearest to nominal within +-radius, by the CPs of the first two symbols; *cfo_hz (may be
@@ -43,6 +50,9 @@ struct l20_mem {
 	const int32_t *rs_step;
 };
 #define L20_TRACE_BYTES (116 * 64)
+/* Work memory of the any-cell builds (the scanner, short of internal RAM): PSRAM when the board has it, else
+ * internal; other builds internal only. 16-byte aligned; free with free(). */
+void *l20_alloc(size_t n);
 #define L20_PDCCH_BITS (84 * 72)
 extern struct l20_mem l20;
 
@@ -89,7 +99,7 @@ static inline cf l20_at(const int16_t *buf, int sc)
 	return (float)p[0] + (float)p[1] * I;
 }
 
-/* CRS of one port in symbol l (0 or 4) of slot ns: pilot m at subcarrier 6 m + *first, h[m] = y conj(r). */
+/* CRS of one port in symbol l of slot ns (ports 0/1: l 0 or 4; ports 2/3: l 1): pilot m at subcarrier 6 m + *first, h[m] = y conj(r). */
 void l20_crs(const int16_t *buf, unsigned ns, unsigned l, unsigned port, cf h[L20_NCRS], int *first);
 /* Smooth pilot estimates in place (3 taps). */
 void l20_crs_smooth(cf h[L20_NCRS]);
@@ -121,6 +131,10 @@ static inline void l20_sfbc(cf ra, cf rb, cf h0a, cf h1a, cf h0b, cf h1b, float 
 struct l20_control_state {
 	cf h0[L20_NCRS], h1[L20_NCRS]; /* symbol 0, smoothed */
 	int first0, first1;
+#if CONFIG_LTE_PHY_ANY_CELL
+	cf *h2, *h3; /* 4 ports (L20_NCRS each, lte20_init): symbol 1's, turned back to symbol 0's phase, smoothed */
+	int first2, first3;
+#endif
 	int shift;
 	int start;
 	unsigned sf;

@@ -20,7 +20,7 @@
 
 static bool has_crs(int l)
 {
-	return l == 0 || l == 4 || l == 7 || l == 11;
+	return l == 0 || l == 4 || l == 7 || l == 11 || (L20_FOUR && (l == 1 || l == 8));
 }
 
 /* PSS/SSS (symbols 5, 6 of subframes 0 and 5) and PBCH (symbols 7..10 of subframe 0) take the
@@ -205,11 +205,23 @@ static int turbo(srsran_tdec_t *decoder, int16_t *llr, int K, uint8_t *out)
 	return -EBADMSG;
 }
 
-static struct pusch_workspace turbo_workspace(void **heap)
+static struct pusch_workspace turbo_workspace(void **heap, int K)
 {
 	struct pusch_workspace w = {0};
 
 	*heap = NULL;
+#if CONFIG_LTE_PHY_ANY_CELL
+	/* Receive-only builds keep off the DAC banks' API: the same 128 KB (the decoder's own buffers come from it too)
+	 * from the heap, PSRAM on boards that have it. */
+	const size_t bytes = 128U * 1024U;
+
+	(void)K;
+	*heap = l20_alloc(bytes);
+	w.data = *heap;
+	w.capacity = *heap ? (uint32_t)bytes : 0U;
+	return w;
+#else
+	(void)K;
 	size_t words = 0;
 	uint32_t *bank = esp_sdr_tx_loop_buf(2, &words);
 
@@ -217,6 +229,7 @@ static struct pusch_workspace turbo_workspace(void **heap)
 	w.data = (uint8_t *)bank;
 	w.capacity = (uint32_t)(2U * words * sizeof(uint32_t));
 	return w;
+#endif
 }
 
 int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
@@ -418,9 +431,13 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 		goto done;
 	}
 	memset(d.wb, 0, sizeof(int16_t) * (size_t)d.Ncb);
-	srsran_sequence_state_init(&d.seq, ((uint32_t)grant->rnti << 14) + (sf << 9) + LTE20_PCI);
+	srsran_sequence_state_init(&d.seq, ((uint32_t)grant->rnti << 14) + (sf << 9) + (uint32_t)l20_pci);
 
 	float sums[2] = {0, 0}, unit = 0; /* 16QAM, 64QAM: sum |Re z| + |Im z|, sum g; the unit */
+
+#if CONFIG_LTE_PHY_ANY_CELL
+	unsigned pair = 0; /* transmit diversity RE pairs so far: with 4 ports even ones on ports 0/2, odd on 1/3 */
+#endif
 
 	for (int l = cfi; l < 14; l++) {
 		const bool crs = has_crs(l), reserved = centre_reserved(sf, l);
@@ -464,6 +481,15 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 					if (diversity) {
 						float soft[4];
 
+#if CONFIG_LTE_PHY_ANY_CELL
+						if (L20_FOUR) { /* SFBC-FSTD: ports 2 and 3 from the control region's symbol 1 */
+							const int mid = (a + kabs) >> 1;
+
+							if (pair & 1U) hh[0] = hh[1], hh[1] = l20_h(cs->h3, cs->first3, mid);
+							else hh[1] = l20_h(cs->h2, cs->first2, mid);
+						}
+						pair++;
+#endif
 						l20_sfbc(ra, y, hh[0], hh[1], hh[0], hh[1], soft);
 						if (qm == 2) {
 							for (int i = 0; i < 4; i++) dematch_put(&d, soft[i]);
@@ -503,7 +529,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	if (harq_match(grant, d.Ncb)) snr = harq_mix(d.wb, d.Ncb, snr);
 	{
 		void *heap;
-		struct pusch_workspace saved = pusch_arena_exchange(turbo_workspace(&heap));
+		struct pusch_workspace saved = pusch_arena_exchange(turbo_workspace(&heap, K));
 		int16_t *in = pusch_arena_alloc(sizeof(int16_t) * (uint32_t)(outlen + 16));
 		srsran_tdec_t *tdec = pusch_arena_alloc(sizeof(*tdec));
 		uint8_t *bytes = pusch_arena_alloc((uint32_t)(K / 8 + 16));

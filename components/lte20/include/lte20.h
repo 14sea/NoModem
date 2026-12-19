@@ -48,6 +48,10 @@ enum {
 /* Subframe capture: lead + 14 symbols + a margin, across the three banks. */
 #define LTE20_SF_CAPTURE 41200U
 
+/* The cell to decode (any-cell builds, the scanner): PCI, antenna ports (2 or 4) and the MIB's PHICH resource
+ * (0..3) and duration; makes its REG tables. Other builds take only LTE20_PCI with 2 ports. 0, -EINVAL, -ENOTSUP. */
+int lte20_cell_set(int pci, int ports, int phich_res, bool phich_ext);
+
 /* One-time tables (FFT twiddles, bin map) and the work buffers: about 31 KB of heap. 0 or -ENOMEM. */
 int lte20_init(void);
 

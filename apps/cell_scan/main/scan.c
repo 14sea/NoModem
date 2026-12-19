@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The scan: per 100 kHz raster point PSS rounds (cell_search.h), SSS for the cell id, then per new FDD cell the MIB
- * (width, ports, SFN) and for 10 MHz cells SIB1 (PLMNs, TAC, cell identity, band). Receive only. */
+ * (width, ports, SFN) and for 10 and 20 MHz cells SIB1 (PLMNs, TAC, cell identity, band). Receive only. */
 #include <errno.h>
 #include <math.h>
 #include <stdlib.h>
@@ -15,6 +15,7 @@
 #include "lte_phy_internal.h"
 #include "scan.h"
 #include "candidates.h"
+#include "lte20.h"
 #include "sdr_os.h"
 
 #define P sdr_console_printf
@@ -197,6 +198,8 @@ static int read_mib(struct cell *c, uint64_t *frame_start, struct esp_sdr_rx_bur
 		if (mib.nprb == 50 && mib.ports != 1 &&
 		    esp_sdr_cell_regs_build(c->pci, mib.phich_res, mib.phich_ext, mib.ports) != 0)
 			return -EINVAL;
+		if (mib.nprb == 100 && mib.ports != 1 && lte20_cell_set(c->pci, mib.ports, mib.phich_res, mib.phich_ext) != 0)
+			return -EINVAL;
 		return 1;
 	}
 	return 0;
@@ -212,6 +215,30 @@ static void read_sib1(struct cell *c, uint64_t frame_start, struct esp_sdr_rx_bu
 		uint8_t payload[128];
 		const int len = esp_sdr_si_from_capture(b->words, (int)b->count, start, 5, payload, sizeof(payload));
 		c->sib1 = len > 0 && sib1_cell(payload, len, &c->si) == 0;
+	}
+}
+
+/* SIB1 of a 20 MHz cell: lte20's 40 MS/s subframe capture, timed from the MIB's frame (its first capture finds the
+ * pipeline offset and the offset left), then its control region and PDSCH. */
+static void read_sib1_20(struct cell *c, uint64_t frame_start, float cfo)
+{
+	struct lte20_cell cell = {
+		.ref_cycle = frame_start, .sfn0 = (uint16_t)c->sfn, .cfo_hz = cfo, .synced = true,
+		.rate_q16 = (int32_t)(((int64_t)esp_sdr_get_freq_corr_ppb() * (int64_t)LTE20_SF_CYCLES * 65536) / 1000000000),
+	};
+	for (int attempt = 0; attempt < 8 && !c->sib1; attempt++) {
+		const uint32_t sf = lte20_rx_next(&cell, 20, (unsigned)(c->sfn % 2) * 10U + 5U, 2000);
+		struct lte20_control control = {0};
+		uint8_t payload[256];
+		const int len = lte20_rx_block(&cell, sf, 0xffff, payload, sizeof(payload), &control);
+		if (scan_diag)
+			P("diag   SIB1 20 MHz try %d: %d (CFI %d, PCFICH %.2f, SNR %.1f dB)\n", attempt, len, control.cfi,
+			  control.pcfich_quality, control.snr_db);
+		c->sib1 = len > 0 && sib1_cell(payload, len, &c->si) == 0;
+		if (len == -ENOMEM) {
+			c->sib1_no_mem = true;
+			break;
+		}
 	}
 }
 
@@ -239,7 +266,7 @@ static bool real_cell(const struct cell *c)
 	return false;
 }
 
-/* A new cell found at the tuned point: null its offset (crystal), MIB, then SIB1 (10 MHz, 2 or 4 ports). */
+/* A new cell found at the tuned point: null its offset (crystal), MIB, then SIB1 (10 or 20 MHz, 2 or 4 ports). */
 static void details(struct cell *c)
 {
 	if (c->layout != CS_FDD_NORMAL) return;
@@ -256,6 +283,7 @@ static void details(struct cell *c)
 		c->ppb = ppb_for(ppb, cfo, c->khz);
 		c->cfo_hz = (float)(ppb_was - c->ppb) * hz_of(c->khz) * 1e-9f; /* the precise offset at the scan's value */
 		if (c->nprb == 50 && c->ports != 1) read_sib1(c, frame_start, &b);
+		else if (c->nprb == 100 && c->ports != 1) read_sib1_20(c, frame_start, cfo);
 	}
 out:
 	(void)esp_sdr_set_freq_corr_ppb(ppb_was);
@@ -423,8 +451,10 @@ void scan_print(const struct cell *c, int n)
 			plmns(c, p, sizeof(p));
 			snprintf(details, sizeof(details), "PLMN %s TAC %u cell %u%s", p, c->si.tac, c->si.cell_id,
 				 c->si.barred ? " barred" : "");
-		} else if (c->nprb != 50) {
-			snprintf(details, sizeof(details), "details: 10 MHz cells only for now");
+		} else if (c->nprb != 50 && c->nprb != 100) {
+			snprintf(details, sizeof(details), "details: 10 and 20 MHz cells only for now");
+		} else if (c->sib1_no_mem) {
+			snprintf(details, sizeof(details), "details: 20 MHz cells need a board with PSRAM");
 		} else if (c->ports == 1) {
 			snprintf(details, sizeof(details), "details: 2- and 4-port cells only for now");
 		} else {

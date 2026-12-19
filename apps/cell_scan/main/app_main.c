@@ -12,6 +12,7 @@
 
 #include "board_xtal.h"
 #include "lab_shell.h"
+#include "lte_phy_internal.h"
 #include "scan.h"
 #include "sdr_os.h"
 
@@ -130,8 +131,11 @@ static bool run(char **w, int n)
 	else if (!strcmp(w[0], "gain") && n == 2) P("gain %s: %d\n", w[1], esp_sdr_rx_set_gain(atoi(w[1])));
 	else if (!strcmp(w[0], "ppb") && n == 2) P("ppb %s: %d\n", w[1], esp_sdr_set_freq_corr_ppb(atoi(w[1])));
 	else if (!strcmp(w[0], "heap"))
-		P("heap int_free=%u int_min=%u stack_unused=%u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-		  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+		P("heap int_free=%u int_min=%u int_largest=%u psram_free=%u stack_unused=%u\n",
+		  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+		  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+		  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+		  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
 	else return false;
 	return true;
 }
@@ -146,7 +150,9 @@ static void scan_task(void *arg)
 	P("cell_scan %s idf %s reset=%d (receive only)\n", build_stamp, IDF_VER, (int)esp_reset_reason());
 	int32_t ppb = 0;
 	g_stored = board_xtal_load(&ppb) == 0;
-	int rc = esp_sdr_set_freq_corr_ppb(ppb);
+	/* The decoders' 27 KB work arena first, while the internal heap is still in one piece. */
+	int rc = pusch_arena_init();
+	if (rc == 0) rc = esp_sdr_set_freq_corr_ppb(ppb);
 	if (rc == 0) rc = esp_sdr_init();
 	if (rc == 0) rc = esp_sdr_rx_set_lpf(0);
 	if (rc == 0) rc = esp_sdr_rx_set_gain(40);
