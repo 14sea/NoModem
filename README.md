@@ -69,7 +69,9 @@ lte> selftest
 selftest: 30 cells, 0 wrong; noise only: 0 phantoms of 10; per burst: search 41 ms, identify 534 ms
 ```
 
-**3. Scan one band** (about 1.5 minutes; `scan` alone does every band it reaches, about 7 minutes):
+**3. Scan one band** (about 1.5 minutes; `scan` alone does every band it reaches, about 7 minutes. Until a
+cell has given the crystal value, the scanner searches a wider offset and takes about twice as long: about 3 minutes
+for `scan 1`, about 14 for `scan`):
 
 ```
 lte> scan 1
@@ -155,7 +157,8 @@ The radio side is always a lab cell connected to the operator's core network, ne
 | ✅ Reconnects by itself when a link ends | |
 | 🧪 20 MHz cells: connects on most tries | |
 
-<sub>Scanner: proven on lab cells; a receive-only run with an antenna is next.</sub>
+<sub>Scanner: proven on lab cells; receive-only runs with an antenna on real networks are in the board reports
+(issues #11, #20).</sub>
 
 ## Connect to a real network (lab)
 
