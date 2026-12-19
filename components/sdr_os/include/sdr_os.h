@@ -238,7 +238,8 @@ static inline void *sdr_malloc(size_t n)
 
 /* Console (sdr_console.c): output straight into the USB-Serial-JTAG FIFO: IDF's stdio drops lines after
  * interrupts-off windows. Ends full packets with an empty one; a FIFO full for 500 ms means the host is gone (bytes
- * dropped). Tasks only. */
+ * dropped). Tasks only. With CONFIG_ESP_CONSOLE_UART (boards whose USB port is a USB-UART bridge on UART0), the same
+ * goes into that UART's FIFO instead. */
 
 /* Write len bytes; 0 when all went into the FIFO, -1 when some were dropped. */
 int sdr_console_write(const char *buf, size_t len);
