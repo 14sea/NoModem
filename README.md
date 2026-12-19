@@ -76,7 +76,8 @@ lte> scan 1
 ```
 
 You get a table like the one above, and the board's crystal is measured and stored for every firmware
-here. Then try `lock 2140.0` for a live signal meter, `xtal` to see the crystal value.
+here. Any key stops a scan early, with the cells found so far. Then try `lock 2140.0` for a live signal meter,
+`xtal` to see the crystal value.
 
 ### Tips
 

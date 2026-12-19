@@ -27,7 +27,7 @@ idf.py build flash monitor
 
 | Command | What |
 |---|---|
-| `scan` | Every 100 kHz of the FDD downlink bands the radio reaches (1840-1880, 1930-2020, 2110-2200, 2350-2360, 2620-2690 MHz) |
+| `scan` | Every 100 kHz of the FDD downlink bands the radio reaches (1840-1880, 1930-2020, 2110-2200, 2350-2360, 2620-2690 MHz); any key stops it (every `scan` form), the table then shows what it found so far |
 | `scan <band>` | One band, e.g. `scan 1` |
 | `scan <from> <to>` | A range in MHz, e.g. `scan 2110 2170` |
 | `lock <MHz> [PCI]` | Signal meter for the strongest cell there (or that PCI), a line about every second; any key stops |

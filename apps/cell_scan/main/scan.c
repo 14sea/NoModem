@@ -267,20 +267,38 @@ static int by_khz(const void *a, const void *b)
 	return x->khz != y->khz ? (x->khz > y->khz) - (x->khz < y->khz) : x->pci - y->pci;
 }
 
+/* Before each raster point: stop on a full table or on any key, and say so (the range header is already out). */
+static bool scan_stop(int32_t khz, int n, int max)
+{
+	if (n >= max)
+		P("scan: the cell table is full (%d cells): stopped at %ld.%ld MHz\n", max, (long)(khz / 1000),
+		  (long)(khz % 1000 / 100));
+	else if (sdr_console_getc() >= 0)
+		P("scan: stopped at %ld.%ld MHz (key pressed)\n", (long)(khz / 1000), (long)(khz % 1000 / 100));
+	else
+		return false;
+	return true;
+}
+
 int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *out, int max)
 {
 	const int64_t t = esp_timer_get_time();
-	int n = 0, points = 0, unreachable = 0;
-	for (int r = 0; r < nranges; r++) {
+	int n = 0, points = 0, unreachable = 0, uncaptured = 0;
+	bool stopped = false;
+	while (sdr_console_getc() >= 0) { /* what is left of the command line */
+	}
+	for (int r = 0; r < nranges && !stopped; r++) {
 		P("scan: %ld.%ld - %ld.%ld MHz\n", (long)(ranges[r][0] / 1000), (long)(ranges[r][0] % 1000 / 100),
 		  (long)(ranges[r][1] / 1000), (long)(ranges[r][1] % 1000 / 100));
-		for (int32_t khz = ranges[r][0]; khz <= ranges[r][1] && n < max; khz += 100, points++) {
+		for (int32_t khz = ranges[r][0]; khz <= ranges[r][1]; khz += 100, points++) {
+			if ((stopped = scan_stop(khz, n, max))) break;
 			if (tune_khz(khz) != 0) {
 				unreachable++;
 				continue;
 			}
 			struct cell found[6];
 			const int k = pss_round(shifts, found, 6);
+			if (k < 0) uncaptured++; /* the radio gave no burst: this point was not searched */
 			for (int i = 0; i < k && n < max; i++) {
 				/* A cell far off the LO shows at two raster points: the one nearer its offset 0 stays. */
 				int j = 0;
@@ -308,6 +326,7 @@ int scan_run(const int32_t (*ranges)[2], int nranges, int shifts, struct cell *o
 	qsort(out, (size_t)n, sizeof(*out), by_khz);
 	P("scan: %d points (%d not tunable), %d cells, %.0f s\n", points, unreachable, n,
 	  (double)(esp_timer_get_time() - t) / 1e6);
+	if (uncaptured) P("scan: %d points not searched: the radio returned no capture there\n", uncaptured);
 	return n;
 }
 
