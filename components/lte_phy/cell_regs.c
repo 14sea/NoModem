@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The PDCCH REG order of a 50 PRB cell on the chip (36.211 6.2.4, 6.7, 6.9, 6.8.5), as srsRAN's srsran_regs_init:
- * any PCI, PHICH resource and duration; 1 or 2 ports, normal CP, FDD. CONFIG_LTE_PHY_ANY_CELL builds only. */
+ * any PCI, PHICH resource and duration; 1, 2 or 4 ports, normal CP, FDD. CONFIG_LTE_PHY_ANY_CELL builds only. */
 #include <stdbool.h>
 
 #include "cell_regs.h"
@@ -12,7 +12,7 @@ int cell_regs_pci = -1;
 
 enum { nprb = 50, nregs = nprb * 8 };
 
-int esp_sdr_cell_regs_build(int pci, int phich_res, bool phich_ext)
+int esp_sdr_cell_regs_build(int pci, int phich_res, bool phich_ext, int ports)
 {
 	static const uint8_t perm[32] = {1, 17, 9, 25, 5, 21, 13, 29, 3, 19, 11, 27, 7, 23, 15, 31,
 					 0, 16, 8, 24, 4, 20, 12, 28, 2, 18, 10, 26, 6, 22, 14, 30};
@@ -20,13 +20,16 @@ int esp_sdr_cell_regs_build(int pci, int phich_res, bool phich_ext)
 	uint16_t reg[nregs], list[3][150];
 	bool used[nregs] = {false};
 	int n = 0, count[3] = {0, 0, 0};
-	if (pci < 0 || pci > 503 || phich_res < 0 || phich_res > 3) return -1;
-	/* Per PRB: symbol 0 has 2 REGs (6 REs, 2 CRS), symbols 1 and 2 have 3 (4 REs); lowest symbol, then k. */
+	if (pci < 0 || pci > 503 || phich_res < 0 || phich_res > 3 || ports < 1 || ports > 4 || ports == 3) return -1;
+	/* Per PRB: symbol 0 has 2 REGs (6 REs, 2 CRS), symbols 1 and 2 have 3 (4 REs); with 4 ports symbol 1 has 2 like
+	 * symbol 0. In order of k, then the symbol (srsran_regs_init). */
+	const bool four = ports == 4;
 	for (int prb = 0; prb < nprb; prb++) {
-		static const uint8_t order[8][2] = {{0, 0}, {1, 0}, {2, 0}, {1, 1}, {2, 1}, {0, 1}, {1, 2}, {2, 2}};
-		for (int i = 0; i < 8; i++) {
-			const int l = order[i][0], j = order[i][1];
-			reg[n++] = (uint16_t)(600 * l + 12 * prb + j * (l ? 4 : 6));
+		static const uint8_t order2[8][2] = {{0, 0}, {1, 0}, {2, 0}, {1, 1}, {2, 1}, {0, 1}, {1, 2}, {2, 2}};
+		static const uint8_t order4[7][2] = {{0, 0}, {1, 0}, {2, 0}, {2, 1}, {0, 1}, {1, 1}, {2, 2}};
+		for (int i = 0; i < (four ? 7 : 8); i++) {
+			const int l = four ? order4[i][0] : order2[i][0], j = four ? order4[i][1] : order2[i][1];
+			reg[n++] = (uint16_t)(600 * l + 12 * prb + j * (l == 0 || (four && l == 1) ? 6 : 4));
 		}
 	}
 	/* PCFICH: 4 REGs of symbol 0 from k = 6 (PCI mod 100), a quarter of the band apart. */

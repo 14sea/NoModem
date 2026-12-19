@@ -193,7 +193,9 @@ static int read_mib(struct cell *c, uint64_t *frame_start, struct esp_sdr_rx_bur
 		c->nprb = mib.nprb;
 		c->ports = mib.ports;
 		c->sfn = mib.sfn;
-		if (mib.nprb == 50 && mib.ports == 2 && esp_sdr_cell_regs_build(c->pci, mib.phich_res, mib.phich_ext) != 0)
+		esp_sdr_dl_set_ports(mib.ports);
+		if (mib.nprb == 50 && mib.ports != 1 &&
+		    esp_sdr_cell_regs_build(c->pci, mib.phich_res, mib.phich_ext, mib.ports) != 0)
 			return -EINVAL;
 		return 1;
 	}
@@ -237,7 +239,7 @@ static bool real_cell(const struct cell *c)
 	return false;
 }
 
-/* A new cell found at the tuned point: null its offset (crystal), MIB, then SIB1 (10 MHz, 2 ports). */
+/* A new cell found at the tuned point: null its offset (crystal), MIB, then SIB1 (10 MHz, 2 or 4 ports). */
 static void details(struct cell *c)
 {
 	if (c->layout != CS_FDD_NORMAL) return;
@@ -253,7 +255,7 @@ static void details(struct cell *c)
 	if (scan_mib_result(c, rc, precise)) {
 		c->ppb = ppb_for(ppb, cfo, c->khz);
 		c->cfo_hz = (float)(ppb_was - c->ppb) * hz_of(c->khz) * 1e-9f; /* the precise offset at the scan's value */
-		if (c->nprb == 50 && c->ports == 2) read_sib1(c, frame_start, &b);
+		if (c->nprb == 50 && c->ports != 1) read_sib1(c, frame_start, &b);
 	}
 out:
 	(void)esp_sdr_set_freq_corr_ppb(ppb_was);
@@ -423,8 +425,8 @@ void scan_print(const struct cell *c, int n)
 				 c->si.barred ? " barred" : "");
 		} else if (c->nprb != 50) {
 			snprintf(details, sizeof(details), "details: 10 MHz cells only for now");
-		} else if (c->ports != 2) {
-			snprintf(details, sizeof(details), "details: 2-port cells only for now");
+		} else if (c->ports == 1) {
+			snprintf(details, sizeof(details), "details: 2- and 4-port cells only for now");
 		} else {
 			snprintf(details, sizeof(details), "no SIB1 (weak?)");
 		}
