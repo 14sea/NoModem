@@ -7,6 +7,7 @@
 
 #include "esp_idf_version.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 
 #include <esp_sdr/esp_sdr.h>
 
@@ -131,11 +132,12 @@ static bool run(char **w, int n)
 	else if (!strcmp(w[0], "gain") && n == 2) P("gain %s: %d\n", w[1], esp_sdr_rx_set_gain(atoi(w[1])));
 	else if (!strcmp(w[0], "ppb") && n == 2) P("ppb %s: %d\n", w[1], esp_sdr_set_freq_corr_ppb(atoi(w[1])));
 	else if (!strcmp(w[0], "heap"))
-		P("heap int_free=%u int_min=%u int_largest=%u psram_free=%u stack_unused=%u\n",
+		P("heap int_free=%u int_min=%u int_largest=%u psram_free=%u stack_unused=%u reset=%d up_s=%lld\n",
 		  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 		  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
 		  (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
-		  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL));
+		  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM), (unsigned)uxTaskGetStackHighWaterMark(NULL),
+		  (int)esp_reset_reason(), (long long)(esp_timer_get_time() / 1000000));
 	else return false;
 	return true;
 }
