@@ -22,6 +22,7 @@ static const char build_stamp[] = LTE_BUILD_STAMP;
 static struct cell g_cells[SCAN_CELLS_MAX];
 static int g_n = -1;		/* cells of the last scan, -1: none yet */
 static bool g_stored;		/* the crystal value came from NVS */
+static int g_start_rc = -1;	/* scan_task's start: 0 once the radio and the scan buffers are up */
 
 /* Every FDD band the radio reaches (1840-2780 MHz), as kHz ranges. */
 static const int32_t all_ranges[][2] = {
@@ -100,8 +101,19 @@ static void cmd_xtal(char **w, int n)
 	}
 }
 
+/* The commands that need the radio or the scan buffers (scan_init). */
+static bool needs_radio(const char *c)
+{
+	return !strcmp(c, "scan") || !strcmp(c, "lock") || !strcmp(c, "selftest") || !strcmp(c, "diag") ||
+	       !strcmp(c, "gain");
+}
+
 static bool run(char **w, int n)
 {
+	if (g_start_rc != 0 && needs_radio(w[0])) { /* a failed start leaves the buffers NULL: say so, don't crash */
+		P("%s: not available, the start failed (%d); see the lines printed after reset\n", w[0], g_start_rc);
+		return true;
+	}
 	if (!strcmp(w[0], "scan") && n <= 3) cmd_scan(w, n);
 	else if (!strcmp(w[0], "lock") && (n == 2 || n == 3))
 		scan_lock(mhz_to_khz(w[1]), n == 3 ? atoi(w[2]) : -1, g_stored ? 3 : CS_SHIFTS_WIDE);
@@ -139,6 +151,7 @@ static void scan_task(void *arg)
 	if (rc == 0) rc = esp_sdr_rx_set_lpf(0);
 	if (rc == 0) rc = esp_sdr_rx_set_gain(40);
 	if (rc == 0) rc = scan_init();
+	g_start_rc = rc;
 	if (rc != 0) P("cell_scan: start failed (%d)\n", rc);
 	else P("cell_scan: ready; crystal %ld ppb (%s). Commands: scan [band | from to], lock <MHz> [PCI], xtal [clear], "
 	       "selftest, diag <MHz>\n", (long)ppb, g_stored ? "stored" : "not measured yet");
