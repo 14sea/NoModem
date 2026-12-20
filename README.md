@@ -270,6 +270,7 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 - **[Post your scan](../../issues/new?template=scan-report.yml)**: which bands and cells your board hears (hide the cell identity and area code).
 - **[Report your board](../../issues/new?template=board-report.yml)**: WROOM variant, antenna, crystal value.
 - **[Pick a roadmap item](docs/roadmap.md)**: good first issues are marked.
+- **[Propose your ideas](../../issues/new)**: new features, use cases, even wild ones.
 
 | Not yet: help wanted | |
 |---|---|
@@ -279,6 +280,20 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 | Faster uplink (today 0.4 to 2 s per small packet) | ⬜ |
 | Signing in to any cell without per-cell tables | ⬜ |
 | IPv6, SMS, roaming, power saving | ⬜ |
+
+## Support the project
+
+NoModem is a side project, tested in short slots in an academic lab close to my place that lets me use its test
+cell between their own experiments (I can't name them, but big thank you, professor!).
+
+What helps most is in [Join in](#join-in): board reports, PRs and ideas. If you have some spare money and want to
+see it move faster, [sponsor me](https://github.com/sponsors/jonathanmuller): two bladeRF 2.0 SDRs (one as a reference
+cell, one as a reference phone) would give me a small lab at home, for testing every evening instead of every few
+weeks, and for base station mode ([#34](../../issues/34)).
+
+**Bought so far:** nothing yet.
+
+NoModem has no token or coin. Any crypto using its name isn't mine.
 
 ## Docs
 
