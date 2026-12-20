@@ -14,6 +14,7 @@
 
 #include "lte_phy_internal.h"
 #include "scan.h"
+#include "candidates.h"
 #include "sdr_os.h"
 
 #define P sdr_console_printf
@@ -111,12 +112,7 @@ static int burst_cells(const struct esp_sdr_rx_burst *b, uint64_t t0, int shifts
 				 .signal_db = 10.0f * log10f(pss_power / 262144.0f + 1e-12f),
 				 .snr_db = 10.0f * log10f(m / (1.0f - m)), .cfo_hz = id.pss.cfo_hz,
 				 .t_pss = t0 + (uint64_t)raw * cyc_per_raw, .weak = sure == 1};
-		int i = 0;
-		while (i < n && found[i].pci != c.pci) i++;
-		if (i < n && found[i].sss >= c.sss) continue;
-		if (i == n && n == max) continue;
-		found[i] = c;
-		if (i == n) n++;
+		n = scan_keep(found, n, max, &c);
 	}
 	return n;
 }
