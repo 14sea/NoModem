@@ -23,6 +23,10 @@ idf.py set-target esp32s3
 idf.py build flash monitor
 ```
 
+If the board's only USB port goes through a USB-UART chip (CH343, CP2102) instead of the S3's native USB, use
+`idf.py -D CONSOLE_UART=1 set-target esp32s3`: the console then runs on UART0 (115200 baud), the port that chip
+gives you.
+
 **Commands** at the `lte>` prompt:
 
 | Command | What |

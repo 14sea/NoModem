@@ -62,6 +62,9 @@ idf.py set-target esp32s3
 idf.py build flash monitor      # the board's native USB port, often marked "USB"
 ```
 
+Board with only a USB-UART port (a CH343 or CP2102 chip next to the USB socket, no native USB)? Build with
+`idf.py -D CONSOLE_UART=1 set-target esp32s3`: the `lte>` prompt is then on that port (UART0, 115200 baud).
+
 **2. Check the board** (under half a minute, works anywhere: it uses built-in test signals):
 
 ```

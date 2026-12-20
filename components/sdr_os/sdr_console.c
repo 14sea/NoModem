@@ -1,12 +1,42 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
-/* sdr_console: the USB-Serial-JTAG FIFO, written directly (sdr_os.h). */
+/* sdr_console: the USB-Serial-JTAG FIFO, or the UART FIFO, written directly (sdr_os.h). */
 
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "sdr_os.h"
 
+#include "sdkconfig.h"
+
+/* Console transport. Default: the S3's native USB (USB-Serial-JTAG FIFO). Boards whose USB-C goes through a USB-UART
+ * bridge (CH343, CP2102: UART0 on GPIO43/44) select CONFIG_ESP_CONSOLE_UART instead; IDF's startup sets the UART up at
+ * CONFIG_ESP_CONSOLE_UART_BAUDRATE, and this file only feeds its FIFO. */
+#if CONFIG_ESP_CONSOLE_UART
+#include "hal/uart_ll.h"
+#define CON_UART UART_LL_GET_HW(CONFIG_ESP_CONSOLE_UART_NUM)
+static ALWAYS_INLINE bool con_hw_writable(void) { return uart_ll_get_txfifo_len(CON_UART) > 0U; }
+static ALWAYS_INLINE void con_hw_write(uint8_t c) { uart_ll_write_txfifo(CON_UART, &c, 1U); }
+static ALWAYS_INLINE void con_hw_flush(void) { /* a UART sends on its own */ }
+static ALWAYS_INLINE int con_hw_getc(void)
+{
+	uint8_t c;
+
+	if (uart_ll_get_rxfifo_len(CON_UART) == 0U) return -1;
+	uart_ll_read_rxfifo(CON_UART, &c, 1U);
+	return c;
+}
+#else
 #include "hal/usb_serial_jtag_ll.h"
+static ALWAYS_INLINE bool con_hw_writable(void) { return usb_serial_jtag_ll_txfifo_writable(); }
+static ALWAYS_INLINE void con_hw_write(uint8_t c) { usb_serial_jtag_ll_write_txfifo(&c, 1); }
+static ALWAYS_INLINE void con_hw_flush(void) { usb_serial_jtag_ll_txfifo_flush(); }
+static ALWAYS_INLINE int con_hw_getc(void)
+{
+	uint8_t c;
+
+	return usb_serial_jtag_ll_read_rxfifo(&c, 1) == 1U ? c : -1;
+}
+#endif
 
 #define CON_PACKET  64U     /* USB full-speed bulk packet = the FIFO size */
 #define CON_GONE_US 500000U /* FIFO full this long: the host is gone */
@@ -38,12 +68,12 @@ static ALWAYS_INLINE bool con_room(void)
 	int64_t t0;
 	uint32_t waited;
 
-	if (usb_serial_jtag_ll_txfifo_writable()) return true;
+	if (con_hw_writable()) return true;
 	if (con_gone) return false;
 	t0 = esp_timer_get_time();
 	do {
 		waited = (uint32_t)(esp_timer_get_time() - t0);
-		if (usb_serial_jtag_ll_txfifo_writable()) return true;
+		if (con_hw_writable()) return true;
 	} while (waited < CON_GONE_US);
 	con_gone = true;
 	return false;
@@ -51,7 +81,7 @@ static ALWAYS_INLINE bool con_room(void)
 
 static ALWAYS_INLINE void con_flush(void)
 {
-	usb_serial_jtag_ll_txfifo_flush();
+	con_hw_flush();
 	con_pkt = 0U;
 }
 
@@ -61,7 +91,7 @@ static ALWAYS_INLINE void con_put(uint8_t c)
 		con_dropped = true;
 		return;
 	}
-	usb_serial_jtag_ll_write_txfifo(&c, 1);
+	con_hw_write(c);
 	/* The hardware sends a full FIFO by itself. */
 	con_last_full = ++con_pkt == CON_PACKET;
 	if (con_last_full) con_pkt = 0U;
@@ -79,7 +109,7 @@ IRAM_ATTR int sdr_console_write(const char *buf, size_t len)
 {
 	bool locked = con_lock();
 
-	if (con_gone && usb_serial_jtag_ll_txfifo_writable()) {
+	if (con_gone && con_hw_writable()) {
 		con_gone = false;
 		con_pkt = 0U;
 		con_last_full = false;
@@ -98,7 +128,7 @@ void sdr_console_sync(void)
 {
 	bool locked = con_lock();
 
-	if (con_gone && usb_serial_jtag_ll_txfifo_writable()) con_gone = false;
+	if (con_gone && con_hw_writable()) con_gone = false;
 	if (!con_gone) {
 		con_flush();
 		if (con_room()) con_flush();
@@ -147,7 +177,5 @@ int sdr_console_printf(const char *fmt, ...)
 
 int sdr_console_getc(void)
 {
-	uint8_t c;
-
-	return usb_serial_jtag_ll_read_rxfifo(&c, 1) == 1U ? c : -1;
+	return con_hw_getc();
 }
