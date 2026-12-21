@@ -208,7 +208,10 @@ static int read_mib(struct cell *c, uint64_t *frame_start, struct esp_sdr_rx_bur
 		if (mrc != 1 && crs_sf0 && start_cp != start) {
 			esp_sdr_dl_set_cfo(0.0f);
 			mrc = esp_sdr_mib_decode(b->words, (int)b->count, start_cp, &mib);
-			if (mrc == 1) start = start_cp;
+			if (mrc == 1) {
+				start = start_cp;
+				*precise = false; /* the CRS start lost */
+			}
 		}
 		if (scan_diag)
 			P("diag   MIB try %d: sync %s (sf %d coherence %.2f, start %d vs %d), cfo %+.0f Hz, decode %d\n", attempt,
