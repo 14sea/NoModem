@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 
 #include <esp_sdr/dl_decode.h>
@@ -223,9 +224,11 @@ static int read_mib(struct cell *c, uint64_t *frame_start, struct esp_sdr_rx_bur
 		if (mib.nprb == 50 && mib.ports != 1 &&
 		    esp_sdr_cell_regs_build(c->pci, mib.phich_res, mib.phich_ext, mib.ports) != 0)
 			return -EINVAL;
+		/* The 15/20 MHz decoder only with PSRAM: without it, its ~40 KB would come from internal RAM. */
 		if ((mib.nprb == 75 || mib.nprb == 100) && mib.ports != 1 &&
-		    lte20_cell_set(c->pci, mib.ports, mib.phich_res, mib.phich_ext, mib.nprb) != 0)
-			c->sib1_no_mem = true; /* the 15/20 MHz decoder's memory (no PSRAM) */
+		    (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) == 0 ||
+		     lte20_cell_set(c->pci, mib.ports, mib.phich_res, mib.phich_ext, mib.nprb) != 0))
+			c->sib1_no_mem = true;
 		return 1;
 	}
 	return 0;
