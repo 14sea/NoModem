@@ -2,7 +2,7 @@
 /* Host check of cell_regs_make() (components/lte_phy/cell_regs.c) against srsRAN's tables in the repo: 50 PRB PCI 1
  * (lte_phy/pdcch_regs.h) and 100 PRB PCI 2 (lte20/l20_tables.h), both two ports, Ng 1. Prints ok or the first
  * differences:
- *   cc -I components/lte_phy -I components/lte_phy/include -I apps/cell_scan/build/config (sdkconfig.h)
+ *   cc -I components/lte_phy -I components/lte_phy/include -I <dir with sdkconfig.h, CONFIG_LTE_PHY_ANY_CELL 1>
  *      scripts/test_cell_regs.c components/lte_phy/cell_regs.c */
 #include <stdbool.h>
 #include <stdint.h>
