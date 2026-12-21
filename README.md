@@ -111,10 +111,10 @@ scan: cell at 2655.0 MHz PCI 402
 scan: 3005 points (0 not tunable), 4 cells, 455 s
 
    MHz   band  PCI  type  width   ports  signal (dB, relative)  SNR (dB)  details
-  1862.5    3  214  FDD   20 MHz      4                  -41.3      14.2  PLMN 001/01 TAC 4321 cell 26113
+  1862.5    3  214  FDD   20 MHz      4                  -41.3      14.2  details: 10 MHz cells only for now
   2140.0    1   37  FDD   10 MHz      2                  -47.8       9.6  PLMN 001/01 999/99 TAC 4321 cell 26113
   2145.0    1  211  FDD   10 MHz      2                  -55.2       4.1  no SIB1 (weak?)
-  2655.0    7  402  FDD   20 MHz      2                  -50.9       7.7  PLMN 001/01 TAC 4321 cell 26113
+  2655.0    7  402  FDD   20 MHz      2                  -50.9       7.7  details: 10 MHz cells only for now
 
 JSON {"mhz":2140.0,"band":1,"pci":37,"duplex":"FDD","cp":"normal","signal_db":-47.8,"snr_db":9.6,"prb":50,"ports":2,"offset_hz":-35,"xtal_ppb":9636,"plmn":["001-01","999-99"],"tac":4321,"cell_id":26113,"barred":false}
 crystal: 9617 ppb (cell at 1862.5 MHz, PCI 214), stored
@@ -274,7 +274,7 @@ Step by step, with hardware, crystal and troubleshooting: **[Getting started](do
 
 | Not yet: help wanted | |
 |---|---|
-| Scanner details for 5 MHz and 1-port cells, TDD | ⬜ |
+| Scanner details for 20 MHz, 5 and 15 MHz cells, TDD | ⬜ |
 | 20 MHz: DNS every time, then sockets (needs less memory) | 🧪 |
 | Longer links (today a link ends after about a minute, then reconnects) | ⬜ |
 | Faster uplink (today 0.4 to 2 s per small packet) | ⬜ |
@@ -313,8 +313,8 @@ NoModem has no token or coin. Any crypto using its name isn't mine.
 - **Crystal correction per board:** run the scanner once (it stores the value), or set `LTE_BOARD_XTAL_PPB`.
 - **The scanner** received cells in bands 1, 3 and 7 so far. The radio also tunes to 1840-1880, 1930-2020,
   2110-2200, 2350-2360 and 2620-2690 MHz (all or part of bands 2, 4, 23, 25, 30, 66, 70): untested. It names TDD
-  cells but reads no more of them, may miss extended-CP cells (rare); operator and area details come from 10, 15
-  and 20 MHz cells with 2 or 4 ports (15 and 20 MHz need PSRAM); weak cells may show without details.
+  cells but reads no more of them, may miss extended-CP cells (rare); operator and area details come from 10 MHz
+  cells with 2 ports; weak cells may show without details.
 - **Links are short:** a link ends after about one minute (or 20 uplink packets); the library then connects
   again by itself. Apps must expect lost packets and reconnects.
 - **Small packets:** MTU 80 bytes: keep UDP payloads to 52 bytes.
