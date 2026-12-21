@@ -45,7 +45,7 @@ int cell_regs_make(int pci, int phich_res, bool phich_ext, int ports, int nprb, 
 	}
 	/* PCFICH: 4 REGs of symbol 0 from k = 6 (PCI mod 2 N), a quarter of the band apart. */
 	for (int i = 0; i < 4; i++) {
-		const int k = (6 * (pci % (2 * nprb)) + i * (nprb / 2) * 6) % nsc;
+		const int k = (6 * (pci % (2 * nprb)) + (i * nprb / 2) * 6) % nsc;
 		for (int r = 0; r < n; r++) used[r] |= reg[r] == k;
 	}
 	/* PHICH: mapping units of 3 REGs over the REGs left in symbols 0..2 (extended duration: one per symbol). */

@@ -50,7 +50,7 @@ int lte20_cell_set(int pci, int ports, int phich_res, bool phich_ext, int nprb)
 	if (ret != 0) return ret;
 	if (regs == NULL && (regs = l20_alloc(3 * sizeof(*regs))) == NULL) return -ENOMEM;
 	if (cell_regs_make(pci, phich_res, phich_ext, ports, nprb, regs[0], regs_max, nregs) != 0) return -EINVAL;
-	for (int i = 0; i < 4; i++) pcfich[i] = (uint16_t)((6 * (pci % (2 * nprb)) + i * 6 * (nprb / 2)) % (12 * nprb));
+	for (int i = 0; i < 4; i++) pcfich[i] = (uint16_t)((6 * (pci % (2 * nprb)) + 6 * (i * nprb / 2)) % (12 * nprb));
 	l20_nprb = nprb;
 	l20_bins();
 	for (int c = 0; c < 3; c++) pdcch_regs[c] = regs[c];

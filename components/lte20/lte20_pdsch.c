@@ -16,6 +16,7 @@
 #include "srsran/phy/fec/turbo/turbodecoder.h"
 
 #include "lte_phy_internal.h"
+#include "lte20_grid.h"
 #include "lte20_priv.h"
 
 static bool has_crs(int l)
@@ -29,9 +30,6 @@ static bool centre_reserved(unsigned sf, int l)
 {
 	return (sf == 0U || sf == 5U) && ((l >= 5 && l <= 6) || (sf == 0U && l >= 7 && l <= 10));
 }
-
-#define centre_lo ((L20_NPRB / 2 - 3) * 12)
-#define centre_hi ((L20_NPRB / 2 + 3) * 12)
 
 /* Rate dematching of the turbo code (one code block, no filler), as dl_rar.c */
 #define NCOLS_RM 32
@@ -409,10 +407,14 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	int e_bits = 0;
 
 	for (int l = cfi; l < 14; l++) {
-		for (int p = lo; p < hi; p++) {
-			const bool centre = centre_reserved(sf, l) && p * 12 >= centre_lo && p * 12 < centre_hi;
+		const bool crs = has_crs(l), reserved = centre_reserved(sf, l);
 
-			if ((grant->prb[p / 32] & (1U << (p % 32))) && !centre) e_bits += qm * (has_crs(l) ? 8 : 12);
+		for (int p = lo; p < hi; p++) {
+			if (grant->prb[p / 32] & (1U << (p % 32))) {
+				const unsigned mask = lte20_pdsch_re_mask(L20_NSC, p, reserved, crs, vs3);
+
+				e_bits += qm * __builtin_popcount(mask);
+			}
 		}
 	}
 
@@ -452,15 +454,16 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 		/* 16QAM/64QAM: the first data symbol is read twice, first for the constellation's unit. */
 		for (int pass = qm > 2 && l == cfi ? 0 : 1; pass < 2; pass++) {
 			for (int p = lo; p < hi; p++) {
-				if (!(grant->prb[p / 32] & (1U << (p % 32))) ||
-				    (reserved && p * 12 >= centre_lo && p * 12 < centre_hi)) {
+				if (!(grant->prb[p / 32] & (1U << (p % 32)))) {
 					continue;
 				}
+				const unsigned mask = lte20_pdsch_re_mask(L20_NSC, p, reserved, crs, vs3);
 				int a = -1;
 				cf ra = 0;
 
-				for (int kabs = p * 12; kabs < p * 12 + 12; kabs++) {
-					if (crs && kabs % 3 == vs3) continue;
+				for (int k = 0; k < 12; k++) {
+					if (!(mask & (1U << k))) continue;
+					const int kabs = p * 12 + k;
 					const int16_t *q = buf + 2 * l20.bin[kabs];
 					const cf y = ((float)q[0] + (float)q[1] * I) * rot;
 
