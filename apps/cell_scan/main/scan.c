@@ -248,7 +248,9 @@ static void details(struct cell *c)
 	uint64_t frame_start = c->t_pss - pss_in_sf - (uint64_t)c->sf * cyc_ms;
 	struct esp_sdr_rx_burst b;
 	float cfo = 0;
-	if (read_mib(c, &frame_start, &b, &cfo, &c->xtal_ok) == 1) {
+	bool precise = false;
+	const int rc = read_mib(c, &frame_start, &b, &cfo, &precise);
+	if (scan_mib_result(c, rc, precise)) {
 		c->ppb = ppb_for(ppb, cfo, c->khz);
 		c->cfo_hz = (float)(ppb_was - c->ppb) * hz_of(c->khz) * 1e-9f; /* the precise offset at the scan's value */
 		if (c->nprb == 50 && c->ports == 2) read_sib1(c, frame_start, &b);

@@ -4,8 +4,25 @@
 #include <stdio.h>
 #include "candidates.h"
 
+static void test_mib_result(void)
+{
+	/* A precise sync followed by a failed decode must not contribute 0 ppb. */
+	struct cell c = {0};
+	assert(!scan_mib_result(&c, 0, true) && !c.xtal_ok);
+	/* A later setup error can leave a bandwidth even though read_mib failed. */
+	c.nprb = 50;
+	assert(!scan_mib_result(&c, -1, true) && !c.xtal_ok && c.nprb == 0);
+	c.nprb = -1;
+	assert(!scan_mib_result(&c, 1, true) && !c.xtal_ok && c.nprb == 0);
+	/* A real 0 ppb measurement is valid. Coarse timing still allows display. */
+	c.nprb = 25;
+	assert(scan_mib_result(&c, 1, true) && c.xtal_ok && c.ppb == 0);
+	assert(scan_mib_result(&c, 1, false) && !c.xtal_ok && c.nprb == 25);
+}
+
 int main(void)
 {
+	test_mib_result();
 	struct cell v[6];
 	int n = 0;
 	for (int i = 0; i < 6; i++) {
