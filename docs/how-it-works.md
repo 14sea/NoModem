@@ -8,7 +8,7 @@ An LTE phone has a modem chip. Here the ESP32-S3 does the modem's job itself:
   [esp-sdr](https://github.com/ESPARGOS/esp-sdr) project) and tuned to the LTE frequencies. It records raw
   samples of the cell's signal and plays back uplink samples the software has computed. `components/esp_sdr`.
 - **Signal processing (PHY):** finding the cell, decoding the control and data channels, building the uplink
-  signals. `components/lte_phy` (shared), `phy10` (10 MHz), `components/lte20` (20 MHz). Parts come from srsRAN.
+  signals. `components/lte_phy` (shared), `components/phy10` (10 MHz), `components/lte20` (20 MHz). Parts come from srsRAN.
 - **Protocol stack:** MAC, RLC, PDCP, RRC, NAS and the SIM's authentication (Milenage), in
   `components/lte_ue`.
 - **Network interface:** `components/lte_netif` hands IP packets between lwIP (the ESP-IDF TCP/IP stack) and
