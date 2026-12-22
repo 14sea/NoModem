@@ -5,7 +5,9 @@
 name: telegram-prs
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    # GitHub ties the timer to the last account that changed this line: it needs write access to the repo.
+    - cron: "4,19,34,49 * * * *"
+  workflow_dispatch:
 permissions:
   actions: read
   pull-requests: read
