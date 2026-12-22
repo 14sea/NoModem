@@ -35,7 +35,7 @@ gives you.
 | `scan <band>` | One band, e.g. `scan 1` |
 | `scan <from> <to>` | A range in MHz, e.g. `scan 2110 2170` |
 | `lock <MHz> [PCI]` | Signal meter for the strongest cell there (or that PCI), a line about every second; any key stops |
-| `xtal` / `xtal clear` | Show / forget the stored crystal correction |
+| `xtal` / `xtal set <ppb>` / `xtal clear` | Show, store, or forget the board's crystal correction (ppb, positive when the board's clock runs high; e.g. a steady `lock` offset of +46.9 kHz at 2137.5 MHz is `xtal set -21941`) |
 | `selftest` | Made-up cells through the detector: should end with `0 wrong` and `0 phantoms` |
 | `diag <MHz>` | One raster point with every step of the search printed (the crystal value is not stored) |
 | `ppb <value>` | Sets the crystal correction (ppb, positive when the board's clock runs high) until the next reset, without storing it: for a board whose cells never give a MIB. A steady `lock` offset of +46.9 kHz at 2137.5 MHz is `ppb -21941` |

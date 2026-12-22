@@ -14,6 +14,7 @@
 #include "lab_shell.h"
 #include "scan.h"
 #include "sdr_os.h"
+#include "xtal_arg.h"
 
 #define SCAN_CORE 1
 #define P sdr_console_printf
@@ -87,17 +88,35 @@ static void cmd_scan(char **w, int n)
 	calibrate();
 }
 
-/* xtal: the stored crystal value; xtal clear: forget it (the next scan measures again). */
+/* xtal: show stored crystal; xtal set <ppb>: store and apply; xtal clear: forget it. */
 static void cmd_xtal(char **w, int n)
 {
 	int32_t ppb;
 	if (n == 2 && !strcmp(w[1], "clear")) {
 		g_stored = false;
 		P("xtal: %s\n", board_xtal_clear() == 0 ? "cleared; the next scan measures it again" : "clear failed");
-	} else if (board_xtal_load(&ppb) == 0) {
-		P("xtal: %ld ppb (stored)\n", (long)ppb);
+	} else if (n == 3 && !strcmp(w[1], "set")) {
+		if (!xtal_parse_ppb(w[2], ESP_SDR_FREQ_CORR_MAX_PPB, &ppb)) {
+			P("xtal: expected an integer in +-%d ppb\n", ESP_SDR_FREQ_CORR_MAX_PPB);
+			return;
+		}
+		if (board_xtal_store(ppb) != 0) {
+			P("xtal: store failed (NVS error)\n");
+			return;
+		}
+		g_stored = true;
+		const int rc = esp_sdr_set_freq_corr_ppb(ppb);
+		if (rc == 0)
+			P("xtal: %ld ppb (stored)\n", (long)ppb);
+		else
+			P("xtal: %ld ppb (stored; active on next tune, retune %d)\n", (long)ppb, rc);
+	} else if (n == 1) {
+		if (board_xtal_load(&ppb) == 0)
+			P("xtal: %ld ppb (stored)\n", (long)ppb);
+		else
+			P("xtal: nothing stored yet; a scan that finds a cell measures it\n");
 	} else {
-		P("xtal: nothing stored yet; a scan that finds a cell measures it\n");
+		P("usage: xtal [set <ppb> | clear]\n");
 	}
 }
 
@@ -153,8 +172,8 @@ static void scan_task(void *arg)
 	if (rc == 0) rc = scan_init();
 	g_start_rc = rc;
 	if (rc != 0) P("cell_scan: start failed (%d)\n", rc);
-	else P("cell_scan: ready; crystal %ld ppb (%s). Commands: scan [band | from to], lock <MHz> [PCI], xtal [clear], "
-	       "selftest, diag <MHz>\n", (long)ppb, g_stored ? "stored" : "not measured yet");
+	else P("cell_scan: ready; crystal %ld ppb (%s). Commands: scan [band | from to], lock <MHz> [PCI], "
+	       "xtal [set <ppb> | clear], selftest, diag <MHz>\n", (long)ppb, g_stored ? "stored" : "not measured yet");
 	static const struct lab_shell shell = {build_stamp, no_sim, sim_none, sim_clear, run};
 	lab_shell_run(&shell);
 }
