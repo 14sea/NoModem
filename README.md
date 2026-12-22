@@ -54,7 +54,7 @@ Just the **ESP32-S3** and a USB cable (no SoftSIM needed yet). The scanner has n
 at all (the build checks it). Receiving the broadcast part of LTE, what every phone reads before signing in, is
 allowed in most countries; check your local rules.
 
-**1. Flash** from your browser (Chrome or Edge, [flash page](docs/flash/), one click), or build it (the first build takes a while):
+**1. Flash** from your browser (Chrome or Edge, [flash page](https://jonathanmuller.github.io/NoModem/), one click), or build it (the first build takes a while):
 
 ```sh
 cd apps/cell_scan
