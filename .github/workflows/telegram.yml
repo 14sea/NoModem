@@ -1,15 +1,13 @@
-# Sends a Telegram message to the maintainer for new issues, PRs, comments, reviews and discussions.
+# Sends a Telegram message to the maintainer for issues, comments, reviews and discussions.
+# New PRs are in telegram-prs.yml.
 # Needs two repo secrets: TELEGRAM_TOKEN (bot key from @BotFather) and TELEGRAM_CHAT_ID.
 # Never checks out code, and untrusted text (titles, comments) only goes through env vars into jq, never into the shell.
-# pull_request_target is used so PRs from forks can notify too; it is safe here because nothing from the PR is run.
 name: telegram
 on:
   issues:
     types: [opened, reopened, closed]
   issue_comment:
     types: [created]
-  pull_request_target:
-    types: [opened, reopened, closed, ready_for_review]
   pull_request_review:
     types: [submitted]
   pull_request_review_comment:
@@ -36,7 +34,6 @@ jobs:
           WHO: ${{ github.event.sender.login }}
           NUM: ${{ github.event.issue.number || github.event.pull_request.number || github.event.discussion.number }}
           TITLE: ${{ github.event.issue.title || github.event.pull_request.title || github.event.discussion.title }}
-          MERGED: ${{ github.event.pull_request.merged }}
           REVIEW: ${{ github.event.review.state }}
           BODY: ${{ github.event.comment.body || github.event.review.body || github.event.issue.body || github.event.pull_request.body || github.event.discussion.body }}
           LINK: ${{ github.event.comment.html_url || github.event.review.html_url || github.event.issue.html_url || github.event.pull_request.html_url || github.event.discussion.html_url }}
@@ -48,17 +45,13 @@ jobs:
             issues:reopened)                    head="🔁 Issue #$NUM reopened by $WHO" ;;
             issues:closed)                      head="✔️ Issue #$NUM closed by $WHO" ;;
             issue_comment:*)                    head="💬 #$NUM comment by $WHO" ;;
-            pull_request_target:opened)         head="🔀 PR #$NUM by $WHO" ;;
-            pull_request_target:reopened)       head="🔁 PR #$NUM reopened by $WHO" ;;
-            pull_request_target:ready_for_review) head="👀 PR #$NUM ready for review" ;;
-            pull_request_target:closed)         if [ "$MERGED" = true ]; then head="🟣 PR #$NUM merged"; else head="✖️ PR #$NUM closed by $WHO"; fi ;;
             pull_request_review:*)              head="📝 PR #$NUM review ($REVIEW) by $WHO" ;;
             pull_request_review_comment:*)      head="💬 PR #$NUM code comment by $WHO" ;;
             discussion:*)                       head="🗨️ Discussion #$NUM by $WHO" ;;
             discussion_comment:*)               head="💬 Discussion #$NUM comment by $WHO" ;;
             *)                                  head="🔔 $EVENT $ACTION by $WHO" ;;
           esac
-          case "$EVENT:$ACTION" in issues:closed|pull_request_target:closed) BODY="" ;; esac
+          case "$EVENT:$ACTION" in issues:closed) BODY="" ;; esac
           text=$(jq -rn --arg h "$head" --arg t "$TITLE" --arg b "$BODY" --arg l "$LINK" '
             [$h, $t, ($b | gsub("\r"; "") | if length > 400 then .[0:400] + "…" else . end), $l]
             | map(select(length > 0)) | join("\n\n")')
