@@ -12,7 +12,7 @@ part of LTE is allowed in most countries; check your local rules.
 You need any ESP32-S3 board with 4 MB flash or more (a WROOM dev kit is the easiest) and its native USB port (often marked "USB"). The PCB
 antenna hears strong cells; a "-1U" kit with an external antenna hears more.
 
-**Flash it** from the browser: open the project's flash page (`docs/flash/`, published with the releases) in
+**Flash it** from the browser: open the [flash page](https://jonathanmuller.github.io/NoModem/) in
 Chrome or Edge, plug the board in, press Install (leave "erase" unticked to keep a stored crystal value). Or build
 it with ESP-IDF v6.1.1:
 
