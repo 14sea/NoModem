@@ -14,7 +14,6 @@
 #include "lab_shell.h"
 #include "scan.h"
 #include "sdr_os.h"
-#include "xtal_arg.h"
 
 #define SCAN_CORE 1
 #define P sdr_console_printf
@@ -94,22 +93,20 @@ static void cmd_xtal(char **w, int n)
 	int32_t ppb;
 	if (n == 2 && !strcmp(w[1], "clear")) {
 		g_stored = false;
+		(void)esp_sdr_set_freq_corr_ppb(0); /* a wrong value typed by hand must not spoil the next scan */
 		P("xtal: %s\n", board_xtal_clear() == 0 ? "cleared; the next scan measures it again" : "clear failed");
 	} else if (n == 3 && !strcmp(w[1], "set")) {
-		if (!xtal_parse_ppb(w[2], ESP_SDR_FREQ_CORR_MAX_PPB, &ppb)) {
-			P("xtal: expected an integer in +-%d ppb\n", ESP_SDR_FREQ_CORR_MAX_PPB);
-			return;
+		char *end;
+		const long v = strtol(w[2], &end, 10);
+		if (end == w[2] || *end || v < -ESP_SDR_FREQ_CORR_MAX_PPB || v > ESP_SDR_FREQ_CORR_MAX_PPB) {
+			P("xtal: give a whole number within +-%d ppb\n", ESP_SDR_FREQ_CORR_MAX_PPB);
+		} else if (board_xtal_store((int32_t)v) != 0) {
+			P("xtal: NOT stored (NVS error)\n");
+		} else {
+			g_stored = true;
+			(void)esp_sdr_set_freq_corr_ppb((int32_t)v);
+			P("xtal: %ld ppb (stored)\n", v);
 		}
-		if (board_xtal_store(ppb) != 0) {
-			P("xtal: store failed (NVS error)\n");
-			return;
-		}
-		g_stored = true;
-		const int rc = esp_sdr_set_freq_corr_ppb(ppb);
-		if (rc == 0)
-			P("xtal: %ld ppb (stored)\n", (long)ppb);
-		else
-			P("xtal: %ld ppb (stored; active on next tune, retune %d)\n", (long)ppb, rc);
 	} else if (n == 1) {
 		if (board_xtal_load(&ppb) == 0)
 			P("xtal: %ld ppb (stored)\n", (long)ppb);
