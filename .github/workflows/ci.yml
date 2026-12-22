@@ -37,3 +37,13 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Imain tests/candidates_test.c -o "$RUNNER_TEMP/candidates"
           "$RUNNER_TEMP/candidates"
+      - name: "lte_phy: any-cell PDCCH REG tables vs srsRAN (cell_regs)"
+        run: |
+          mkdir -p "$RUNNER_TEMP/sdk" && echo '#define CONFIG_LTE_PHY_ANY_CELL 1' > "$RUNNER_TEMP/sdk/sdkconfig.h"
+          cc -std=c11 -Wall -Wextra -Icomponents/lte_phy -Icomponents/lte_phy/include -I"$RUNNER_TEMP/sdk" \
+            scripts/test_cell_regs.c components/lte_phy/cell_regs.c -o "$RUNNER_TEMP/cell_regs"
+          "$RUNNER_TEMP/cell_regs"
+      - name: "lte20: PDSCH resource elements on odd PRB grids"
+        run: |
+          cc -std=c11 -Wall -Wextra -Icomponents/lte20 scripts/test_lte20_grid.c -o "$RUNNER_TEMP/lte20_grid"
+          "$RUNNER_TEMP/lte20_grid"

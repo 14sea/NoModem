@@ -25,9 +25,11 @@ static inline int riv_to_rb(uint32_t riv, uint32_t n_rb, uint32_t *rb_start, uin
 #if CONFIG_LTE_PHY_ANY_CELL
 /* Receive-only builds for any cell (apps/cell_scan): esp_sdr_dl_set_pci() first; the sign-in decoders refuse. */
 #define ESP_SDR_DL_PCI (-1)
-/* The PDCCH REG tables of a 50 PRB cell (1 or 2 ports, normal CP): MIB's PHICH resource (0..3: Ng 1/6, 1/2, 1, 2) and
+/* The PDCCH REG tables of a 50 PRB cell (1, 2 or 4 ports, normal CP): MIB's PHICH resource (0..3: Ng 1/6, 1/2, 1, 2) and
  * duration. 0 or -1. */
-int esp_sdr_cell_regs_build(int pci, int phich_res, bool phich_ext);
+int esp_sdr_cell_regs_build(int pci, int phich_res, bool phich_ext, int ports);
+/* The cell's antenna ports (MIB) for the any-cell decoders: 1 or 2 (default) or 4. */
+void esp_sdr_dl_set_ports(int ports);
 #else
 /* The 10 MHz cell's physical cell id (menuconfig "LTE cell and board"; the 10 MHz decoders assume it). */
 #define ESP_SDR_DL_PCI CONFIG_LTE_CELL_PCI

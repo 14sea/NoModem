@@ -16,11 +16,12 @@
 #include "srsran/phy/fec/turbo/turbodecoder.h"
 
 #include "lte_phy_internal.h"
+#include "lte20_grid.h"
 #include "lte20_priv.h"
 
 static bool has_crs(int l)
 {
-	return l == 0 || l == 4 || l == 7 || l == 11;
+	return l == 0 || l == 4 || l == 7 || l == 11 || (L20_FOUR && (l == 1 || l == 8));
 }
 
 /* PSS/SSS (symbols 5, 6 of subframes 0 and 5) and PBCH (symbols 7..10 of subframe 0) take the
@@ -29,8 +30,6 @@ static bool centre_reserved(unsigned sf, int l)
 {
 	return (sf == 0U || sf == 5U) && ((l >= 5 && l <= 6) || (sf == 0U && l >= 7 && l <= 10));
 }
-
-enum { centre_lo = (LTE20_NPRB / 2 - 3) * 12, centre_hi = (LTE20_NPRB / 2 + 3) * 12 };
 
 /* Rate dematching of the turbo code (one code block, no filler), as dl_rar.c */
 #define NCOLS_RM 32
@@ -205,11 +204,23 @@ static int turbo(srsran_tdec_t *decoder, int16_t *llr, int K, uint8_t *out)
 	return -EBADMSG;
 }
 
-static struct pusch_workspace turbo_workspace(void **heap)
+static struct pusch_workspace turbo_workspace(void **heap, int K)
 {
 	struct pusch_workspace w = {0};
 
 	*heap = NULL;
+#if CONFIG_LTE_PHY_ANY_CELL
+	/* Receive-only builds keep off the DAC banks' API: the same 128 KB (the decoder's own buffers come from it too)
+	 * from the heap, PSRAM on boards that have it. */
+	const size_t bytes = 128U * 1024U;
+
+	(void)K;
+	*heap = l20_alloc(bytes);
+	w.data = *heap;
+	w.capacity = *heap ? (uint32_t)bytes : 0U;
+	return w;
+#else
+	(void)K;
 	size_t words = 0;
 	uint32_t *bank = esp_sdr_tx_loop_buf(2, &words);
 
@@ -217,6 +228,7 @@ static struct pusch_workspace turbo_workspace(void **heap)
 	w.data = (uint8_t *)bank;
 	w.capacity = (uint32_t)(2U * words * sizeof(uint32_t));
 	return w;
+#endif
 }
 
 int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
@@ -228,7 +240,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	srsran_cbsegm_t seg;
 	int lo = grant->rb_start, hi = lo;
 
-	for (int p = lo; p < LTE20_NPRB; p++) {
+	for (int p = lo; p < L20_NPRB; p++) {
 		if (grant->prb[p / 32] & (1U << (p % 32))) hi = p + 1;
 	}
 	if (!cs->valid || cs->start != start || cs->sf != sf || cfi < 1 || cfi > 3 || hi <= lo || grant->tbs == 0U) {
@@ -257,7 +269,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	int norder = 0;
 
 	_Static_assert(4 * (4 * LTE20_NPRB + 2) * 2 * sizeof(int16_t) <= 2U * L20_NFFT * sizeof(int16_t), "grid");
-	_Static_assert(L20_NCRS * sizeof(cf) <= L20_PDCCH_BITS, "pilots");
+	_Static_assert(L20_NCRS_MAX * sizeof(cf) <= L20_PDCCH_BITS, "pilots");
 	memset(pil, 0, 4U * (size_t)np * 2U * sizeof(int16_t));
 #define PIL(slot, port, g) (pil + (((slot) * 2 + (port)) * np + (g)) * 2)
 	order[norder++] = 4;
@@ -395,10 +407,14 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	int e_bits = 0;
 
 	for (int l = cfi; l < 14; l++) {
-		for (int p = lo; p < hi; p++) {
-			const bool centre = centre_reserved(sf, l) && p * 12 >= centre_lo && p * 12 < centre_hi;
+		const bool crs = has_crs(l), reserved = centre_reserved(sf, l);
 
-			if ((grant->prb[p / 32] & (1U << (p % 32))) && !centre) e_bits += qm * (has_crs(l) ? 8 : 12);
+		for (int p = lo; p < hi; p++) {
+			if (grant->prb[p / 32] & (1U << (p % 32))) {
+				const unsigned mask = lte20_pdsch_re_mask(L20_NSC, p, reserved, crs, vs3);
+
+				e_bits += qm * __builtin_popcount(mask);
+			}
 		}
 	}
 
@@ -418,9 +434,13 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 		goto done;
 	}
 	memset(d.wb, 0, sizeof(int16_t) * (size_t)d.Ncb);
-	srsran_sequence_state_init(&d.seq, ((uint32_t)grant->rnti << 14) + (sf << 9) + LTE20_PCI);
+	srsran_sequence_state_init(&d.seq, ((uint32_t)grant->rnti << 14) + (sf << 9) + (uint32_t)l20_pci);
 
 	float sums[2] = {0, 0}, unit = 0; /* 16QAM, 64QAM: sum |Re z| + |Im z|, sum g; the unit */
+
+#if CONFIG_LTE_PHY_ANY_CELL
+	unsigned pair = 0; /* transmit diversity RE pairs so far: with 4 ports even ones on ports 0/2, odd on 1/3 */
+#endif
 
 	for (int l = cfi; l < 14; l++) {
 		const bool crs = has_crs(l), reserved = centre_reserved(sf, l);
@@ -434,15 +454,16 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 		/* 16QAM/64QAM: the first data symbol is read twice, first for the constellation's unit. */
 		for (int pass = qm > 2 && l == cfi ? 0 : 1; pass < 2; pass++) {
 			for (int p = lo; p < hi; p++) {
-				if (!(grant->prb[p / 32] & (1U << (p % 32))) ||
-				    (reserved && p * 12 >= centre_lo && p * 12 < centre_hi)) {
+				if (!(grant->prb[p / 32] & (1U << (p % 32)))) {
 					continue;
 				}
+				const unsigned mask = lte20_pdsch_re_mask(L20_NSC, p, reserved, crs, vs3);
 				int a = -1;
 				cf ra = 0;
 
-				for (int kabs = p * 12; kabs < p * 12 + 12; kabs++) {
-					if (crs && kabs % 3 == vs3) continue;
+				for (int k = 0; k < 12; k++) {
+					if (!(mask & (1U << k))) continue;
+					const int kabs = p * 12 + k;
 					const int16_t *q = buf + 2 * l20.bin[kabs];
 					const cf y = ((float)q[0] + (float)q[1] * I) * rot;
 
@@ -464,6 +485,15 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 					if (diversity) {
 						float soft[4];
 
+#if CONFIG_LTE_PHY_ANY_CELL
+						if (L20_FOUR) { /* SFBC-FSTD: ports 2 and 3 from the control region's symbol 1 */
+							const int mid = (a + kabs) >> 1;
+
+							if (pair & 1U) hh[0] = hh[1], hh[1] = l20_h(cs->h3, cs->first3, mid);
+							else hh[1] = l20_h(cs->h2, cs->first2, mid);
+						}
+						pair++;
+#endif
 						l20_sfbc(ra, y, hh[0], hh[1], hh[0], hh[1], soft);
 						if (qm == 2) {
 							for (int i = 0; i < 4; i++) dematch_put(&d, soft[i]);
@@ -503,7 +533,7 @@ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
 	if (harq_match(grant, d.Ncb)) snr = harq_mix(d.wb, d.Ncb, snr);
 	{
 		void *heap;
-		struct pusch_workspace saved = pusch_arena_exchange(turbo_workspace(&heap));
+		struct pusch_workspace saved = pusch_arena_exchange(turbo_workspace(&heap, K));
 		int16_t *in = pusch_arena_alloc(sizeof(int16_t) * (uint32_t)(outlen + 16));
 		srsran_tdec_t *tdec = pusch_arena_alloc(sizeof(*tdec));
 		uint8_t *bytes = pusch_arena_alloc((uint32_t)(K / 8 + 16));
