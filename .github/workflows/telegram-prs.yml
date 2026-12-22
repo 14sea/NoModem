@@ -1,0 +1,44 @@
+# Sends a Telegram message to the maintainer for each new PR (telegram.yml does issues, comments and reviews).
+# On a timer, because GitHub blocks pull_request_target on public repos by default, and a fork's pull_request run gets
+# no secrets. Each run covers the time since the last successful one, so a late or failed run misses nothing.
+# Never checks out code, and PR titles and texts only go through jq, never into the shell.
+name: telegram-prs
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+permissions:
+  actions: read
+  pull-requests: read
+concurrency: telegram-prs
+jobs:
+  notify:
+    if: github.repository == 'jonathanmuller/NoModem'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Send
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TOKEN" ] || [ -z "$CHAT" ]; then echo "Telegram secrets not set, skipping"; exit 0; fi
+          until=$(gh api "repos/$REPO/actions/runs/$RUN" --jq .created_at)
+          since=$(gh api "repos/$REPO/actions/workflows/telegram-prs.yml/runs?status=success&per_page=1" \
+            --jq '.workflow_runs[0].created_at // empty')
+          [ -n "$since" ] || since=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
+          echo "PRs opened from $since to $until"
+          gh api "repos/$REPO/pulls?state=all&sort=created&direction=desc&per_page=100" |
+            jq -c --arg c "$CHAT" --arg o "$OWNER" --arg s "$since" --arg u "$until" '
+              reverse[] | select(.created_at >= $s and .created_at < $u and .user.login != $o and .user.type != "Bot")
+              | [ "🔀 PR #\(.number) by \(.user.login)", .title,
+                  ((.body // "") | gsub("\r"; "") | if length > 400 then .[0:400] + "…" else . end), .html_url ]
+              | {chat_id: $c, text: (map(select(length > 0)) | join("\n\n")), disable_web_page_preview: true}' |
+            while IFS= read -r message; do
+              printf '%s' "$message" | curl -sS --fail-with-body -o /dev/null -H 'Content-Type: application/json' \
+                -d @- "https://api.telegram.org/bot$TOKEN/sendMessage"
+            done
