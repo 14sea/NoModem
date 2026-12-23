@@ -1,3 +1,9 @@
+> [!NOTE]
+> This branch (`c5`) of a fork adds the receive-only cell scanner for the **ESP32-C5**: refer to
+> [`ports/esp32c5/`](ports/esp32c5/README.md). The port is not part of the
+> [NoModem project](https://github.com/jonathanmuller/NoModem). Do not send questions about the ESP32-C5 there.
+> All text below comes from NoModem and is about the ESP32-S3.
+
 <div align="center">
 
 # NoModem: LTE on a $5 ESP32-S3

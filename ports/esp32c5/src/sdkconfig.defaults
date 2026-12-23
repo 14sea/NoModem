@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# For the cell scanner, after sdkconfig.defaults.esp32c5.
+# A search uses the CPU for seconds: without this, the task watchdog writes warnings between the lines of the answers.
+# CONFIG_ESP_TASK_WDT_EN is not set
+# The scanner reserves 60 KiB of SRAM that the heap had. The main task uses about 1.2 KiB of its stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096

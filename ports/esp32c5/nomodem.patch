@@ -1,0 +1,630 @@
+Changes to files of NoModem (https://github.com/jonathanmuller/NoModem, commit 961c3ac) for the ESP32-C5.
+December 2026, 14sea. build.sh applies them to copies of the files.
+SPDX-License-Identifier: AGPL-3.0-or-later
+
+diff --git a/main/nomodem/cell_search.h b/main/nomodem/cell_search.h
+index c7865fa..92bfdb3 100644
+--- a/main/nomodem/cell_search.h
++++ b/main/nomodem/cell_search.h
+@@ -6,8 +6,8 @@
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
+-#define CS_RAW_HZ 16000000.0f	/* the capture rate */
+-#define CS_DEC 16
++#define CS_RAW_HZ 8000000.0f	/* C5 port: the capture rate (8 MS/s, BANDWIDTH 11) */
++#define CS_DEC 8
+ #define CS_FS (CS_RAW_HZ / CS_DEC)	/* the search rate */
+ #define CS_PSS_LEN 67		/* the useful symbol (66.7 us) at CS_FS */
+ 
+@@ -30,6 +30,9 @@ float cs_tone_hz(int n);
+ void cs_pss_value(int nid2, int n, float *re, float *im);
+ float cs_cic(float f);
+ 
++/* C5 port: cos and sin of 2 pi j / 200, j = 0..199, made by pss_init. sss.c takes its tones from it:
++ * a tone n x 15 kHz is n x 3/200 of CS_FS, so it needs CS_FS = 1 MS/s. */
++extern float *cs_tone_table;
+ int pss_init(void);	/* 0, -1 (memory) */
+ void pss_free(void);
+ /* Raw receive words (I bits 19:10, Q 9:0) from sample phase: mean removed, CIC2 / 16; complex (re, im) pairs. */
+diff --git a/main/nomodem/lte/up/lte20_pdcch.c b/main/nomodem/lte/up/lte20_pdcch.c
+index 2d2d104..25bada6 100644
+--- a/main/nomodem/lte/up/lte20_pdcch.c
++++ b/main/nomodem/lte/up/lte20_pdcch.c
+@@ -33,22 +33,26 @@ enum {
+ static const uint16_t *pdcch_regs[3] = {l20_pdcch_regs_cfi1, l20_pdcch_regs_cfi2, l20_pdcch_regs_cfi3};
+ static const uint16_t *pdcch_nregs = l20_pdcch_nregs, *pcfich_regs = l20_pcfich_regs;
+ /* DCI 0/1A bits: 28 at 100 PRB (l20_tables.h), 27 at 75 (none of 36.212's ambiguous sizes). */
+-#define dci_bits (15 + L20_RIV_BITS)
++#define dci_bits nl_dci1a_bits(L20_NPRB) /* C5 port: any width */
+ #if !CONFIG_LTE_PHY_ANY_CELL
+ _Static_assert(15 + 13 == L20_DCI_0_1A_BITS, "DCI 1A size");
+ #endif
+ 
++static uint16_t (*regs)[8 * LTE20_NPRB]; /* C5 port: from nl_init() */
++void nl_regs_set(uint16_t (*memory)[8 * LTE20_NPRB]);
++void nl_regs_set(uint16_t (*memory)[8 * LTE20_NPRB]) { regs = memory; }
++
+ int lte20_cell_set(int pci, int ports, int phich_res, bool phich_ext, int nprb)
+ {
+ #if CONFIG_LTE_PHY_ANY_CELL
+ 	enum { regs_max = 8 * LTE20_NPRB };
+-	static uint16_t (*regs)[regs_max], nregs[3], pcfich[4]; /* 4.8 KB made once, off the internal RAM if it can */
++	static uint16_t nregs[3], pcfich[4];
+ 
+-	if (nprb != 75 && nprb != 100) return -ENOTSUP;
++	if (nprb < 6 || nprb > 100) return -ENOTSUP; /* C5 port: any width */
+ 	const int ret = lte20_init(); /* the bin map follows the width */
+ 
+ 	if (ret != 0) return ret;
+-	if (regs == NULL && (regs = l20_alloc(3 * sizeof(*regs))) == NULL) return -ENOMEM;
++	if (regs == NULL) return -ENOMEM;
+ 	if (cell_regs_make(pci, phich_res, phich_ext, ports, nprb, regs[0], regs_max, nregs) != 0) return -EINVAL;
+ 	for (int i = 0; i < 4; i++) pcfich[i] = (uint16_t)((6 * (pci % (2 * nprb)) + 6 * (i * nprb / 2)) % (12 * nprb));
+ 	l20_nprb = nprb;
+diff --git a/main/nomodem/lte/up/lte20_pdsch.c b/main/nomodem/lte/up/lte20_pdsch.c
+index b58a9cf..0bb03ea 100644
+--- a/main/nomodem/lte/up/lte20_pdsch.c
++++ b/main/nomodem/lte/up/lte20_pdsch.c
+@@ -18,6 +18,7 @@
+ #include "lte_phy_internal.h"
+ #include "lte20_grid.h"
+ #include "lte20_priv.h"
++#include "nl.h"
+ 
+ static bool has_crs(int l)
+ {
+@@ -204,31 +205,12 @@ static int turbo(srsran_tdec_t *decoder, int16_t *llr, int K, uint8_t *out)
+ 	return -EBADMSG;
+ }
+ 
++/* C5 port: the workspace is memory the caller lends (nl_turbo_memory): the captured words are done with by now. */
+ static struct pusch_workspace turbo_workspace(void **heap, int K)
+ {
+-	struct pusch_workspace w = {0};
+-
+-	*heap = NULL;
+-#if CONFIG_LTE_PHY_ANY_CELL
+-	/* Receive-only builds keep off the DAC banks' API: the same 128 KB (the decoder's own buffers come from it too)
+-	 * from the heap, PSRAM on boards that have it. */
+-	const size_t bytes = 128U * 1024U;
+-
+ 	(void)K;
+-	*heap = l20_alloc(bytes);
+-	w.data = *heap;
+-	w.capacity = *heap ? (uint32_t)bytes : 0U;
+-	return w;
+-#else
+-	(void)K;
+-	size_t words = 0;
+-	uint32_t *bank = esp_sdr_tx_loop_buf(2, &words);
+-
+-	/* DAC banks 2 and 1 are contiguous and free once demapped: a large block needs more than one 64 KB bank. */
+-	w.data = (uint8_t *)bank;
+-	w.capacity = (uint32_t)(2U * words * sizeof(uint32_t));
+-	return w;
+-#endif
++	*heap = NULL;
++	return nl_turbo_memory;
+ }
+ 
+ int lte20_pdsch(const struct esp_sdr_rx_span *span, int start, unsigned sf,
+diff --git a/main/nomodem/lte/up/lte20_priv.h b/main/nomodem/lte/up/lte20_priv.h
+index 722c403..8501382 100644
+--- a/main/nomodem/lte/up/lte20_priv.h
++++ b/main/nomodem/lte/up/lte20_priv.h
+@@ -6,6 +6,7 @@
+ #include <complex.h>
+ 
+ #include "lte20.h"
++#include "nl_bits.h"
+ 
+ typedef float complex cf;
+ 
+@@ -23,8 +24,8 @@ extern int l20_nprb;
+ #define L20_NSC_MAX (12 * LTE20_NPRB)
+ #define L20_NCRS_MAX (2 * LTE20_NPRB)
+ /* Bits of a localized allocation (RIV), ceil(log2(N (N + 1) / 2)): 13 at 100 PRB, 12 at 75; DCI 0/1A: 15 more. */
+-#define L20_RIV_BITS (L20_NPRB > 90 ? 13 : 12)
+-#define L20_UP 96             /* 30.72 = 40 * 96 / 125 */
++#define L20_RIV_BITS nl_riv_bits(L20_NPRB) /* C5 port: any width */
++#define L20_UP 192            /* C5 port: 30.72 = 20 * 192 / 125 */
+ #define L20_DOWN 125
+ #define L20_ADV 12            /* FFT window start, 30.72 MS/s samples inside the cyclic prefix */
+ /* The cell's PCI and antenna ports: LTE20_PCI and 2, or set by lte20_cell_set() (any-cell builds). */
+diff --git a/main/nomodem/lte/up/sib1.c b/main/nomodem/lte/up/sib1.c
+index e1c3a4f..48b544d 100644
+--- a/main/nomodem/lte/up/sib1.c
++++ b/main/nomodem/lte/up/sib1.c
+@@ -4,7 +4,7 @@
+ #include <stddef.h>
+ #include <stdint.h>
+ 
+-#include "scan.h"
++#include "nl.h"
+ 
+ static unsigned bits(const uint8_t *b, int size, int *pos, int count, bool *bad)
+ {
+diff --git a/main/nomodem/pss.c b/main/nomodem/pss.c
+index 109719d..391e3cb 100644
+--- a/main/nomodem/pss.c
++++ b/main/nomodem/pss.c
+@@ -7,6 +7,7 @@
+ #include <string.h>
+ 
+ #include "cell_search.h"
++#include "nm_port.h" /* C5 port: the integer FFT (nm_fft.c) */
+ 
+ void fft1024_fwd(float *data); /* lte_phy (esp-dsp radix 4): forward, in place, natural order */
+ 
+@@ -14,10 +15,13 @@ enum { nfft = 1024, nshift = CS_SHIFTS_WIDE, bins_per_shift = 5, nblk = 4 };
+ static const float two_pi = 6.28318530718f;
+ static const int roots[3] = {25, 29, 34};
+ 
+-static float *g_p;	/* [3][nfft][2]: the references' spectra */
+-static float *g_w;	/* [nfft][2] work, [nfft][2] conj(X), [nfft] 1 / window energy, [nfft] lag maxima */
++static float *g_p;	/* [3][nfft][2]: the references' spectra (float while pss_init makes them) */
++static int32_t *g_pq;	/* C5 port: the same buffer as integers, P 2^g_sp, each component below 2^29 */
++static int g_sp;
++static float *g_w;	/* C5 port, integers: [nfft][2] work, [nfft][2] conj(X), [nfft] lag weights, [nfft] lag maxima */
+ static float g_ref[3][CS_PSS_LEN][2];	/* unit energy, decimator response included */
+ static int g_dir;	/* +1 when fft1024_fwd puts e^{+j 2 pi 5 n / N} at bin 5 */
++float *cs_tone_table;	/* C5 port: [200][2], see cell_search.h */
+ 
+ float cs_tone_hz(int n) { return (n < 31 ? n - 31 : n - 30) * 15000.0f; }
+ 
+@@ -40,16 +44,24 @@ float cs_cic(float f)
+ int pss_init(void)
+ {
+ 	if (g_p) return 0;
++	if (CS_FS != 1000000.0f) return -1; /* C5 port: sss.c's tone table needs 1 MS/s */
+ 	/* The S3 FFT kernel's 64-bit loads drop the low address bits: its buffers must be 8-byte aligned (malloc: 4). */
+ 	g_p = aligned_alloc(16, sizeof(float) * 2 * 3 * nfft);
+ 	g_w = aligned_alloc(16, sizeof(float) * 6 * nfft);
+-	if (!g_p || !g_w) {
++	cs_tone_table = aligned_alloc(16, sizeof(float) * 2 * 200);
++	if (!g_p || !g_w || !cs_tone_table) {
+ 		pss_free();
+ 		return -1;
+ 	}
++	for (int j = 0; j < 200; j++) {
++		cs_tone_table[2 * j] = (float)cos(2.0 * M_PI * j / 200.0);
++		cs_tone_table[2 * j + 1] = (float)sin(2.0 * M_PI * j / 200.0);
++	}
++	/* C5 port: g_ref is made once (its 12462 sums are slow without an FPU); the rest again after pss_free(). */
++	static bool have_ref;
+ 	for (int r = 0; r < 3; r++) {
+ 		float energy = 0;
+-		for (int m = 0; m < CS_PSS_LEN; m++) {
++		for (int m = 0; m < CS_PSS_LEN && !have_ref; m++) {
+ 			float re = 0, im = 0;
+ 			for (int n = 0; n < 62; n++) {
+ 				float dr, di;
+@@ -62,7 +74,7 @@ int pss_init(void)
+ 			g_ref[r][m][1] = im;
+ 			energy += re * re + im * im;
+ 		}
+-		const float g = 1.0f / sqrtf(energy);
++		const float g = have_ref ? 1.0f : 1.0f / sqrtf(energy);
+ 		float *p = g_p + 2 * nfft * r;
+ 		memset(p, 0, sizeof(float) * 2 * nfft);
+ 		for (int m = 0; m < CS_PSS_LEN; m++) {
+@@ -73,6 +85,14 @@ int pss_init(void)
+ 		}
+ 		fft1024_fwd(p);
+ 	}
++	have_ref = true;
++	/* C5 port: the three spectra to integers with one scale (pss_search multiplies them as integers). */
++	g_pq = (int32_t *)(void *)g_p;
++	g_sp = nm_float_to_q(g_p, g_pq, 6 * nfft, 29);
++	if (g_sp == NM_Q_ZERO || g_sp == NM_Q_BAD) {
++		pss_free();
++		return -1;
++	}
+ 	/* Which way a positive offset moves the spectrum. */
+ 	for (int i = 0; i < nfft; i++) {
+ 		g_w[2 * i] = cosf(two_pi * 5.0f * (float)i / nfft);
+@@ -87,7 +107,9 @@ void pss_free(void)
+ {
+ 	free(g_p);
+ 	free(g_w);
+-	g_p = g_w = NULL;
++	free(cs_tone_table);
++	g_p = g_w = cs_tone_table = NULL;
++	g_pq = NULL;
+ }
+ 
+ int cs_decimate_by(const uint32_t *words, int n, int d, int phase, float *out)
+@@ -113,55 +135,117 @@ int cs_decimate_by(const uint32_t *words, int n, int d, int phase, float *out)
+ 	return count;
+ }
+ 
++/* C5 port: |x|^2 of sample m of the integer window, / 4. */
++static inline uint64_t sq4(const int32_t *v, int m)
++{
++	return ((uint64_t)((int64_t)v[2 * m] * v[2 * m]) + (uint64_t)((int64_t)v[2 * m + 1] * v[2 * m + 1])) >> 2;
++}
++
++static inline int32_t mulh(int32_t a, int32_t b)
++{
++	return (int32_t)(((int64_t)a * b) >> 32);
++}
++
++/* C5 port: the search in integers. NoModem's float version spent about 5 ms per root and offset on
++ * the C5 (no FPU), mostly in the complex products and the per-lag normalization around the FFT. Here:
++ *   - the window x 2^sx (below 2^28); its energy per lag as exact 64-bit sums (E_int, a quarter of |x|^2 each);
++ *   - X = FFT(window), scaled up to just below 2^29 and conjugated; P (pss_init) below 2^29;
++ *   - per root and offset: conj(X) P / 2^32 (mulh), nm_fft_q, then per lag u = |W|^2 x weight (64-bit integers);
++ *   - the weight per lag: 1 / E_int (one float division per lag and window) as a 24-bit mantissa and a shift, to a
++ *     fixed scale: u = v 2^PSS_K, v being NoModem's metric |W|^2 / (E N^2) (at most 1: Cauchy-Schwarz).
++ * On recorded bursts the metrics agree with those of the float search to rounding. */
++#define PSS_K 40
+ void pss_search(const float *x, int n, int shifts, struct pss_hit *hit)
+ {
+ 	memset(hit, 0, sizeof(*hit));
+ 	if (n > nfft) n = nfft;
+ 	if (shifts > nshift) shifts = nshift;
+ 	const int lags = n - CS_PSS_LEN + 1;
+-	if (lags <= 0 || !g_p) return;
+-	float *work = g_w, *xc = g_w + 2 * nfft, *inv_e = g_w + 4 * nfft, *lagmax = g_w + 5 * nfft;
+-	memset(xc, 0, sizeof(float) * 2 * nfft);
+-	memcpy(xc, x, sizeof(float) * 2 * n);
+-	fft1024_fwd(xc);
+-	for (int k = 0; k < nfft; k++) xc[2 * k + 1] = -xc[2 * k + 1];
+-	/* 1 / window energy per lag. */
+-	float energy = 0;
+-	for (int m = 0; m < CS_PSS_LEN - 1; m++) energy += x[2 * m] * x[2 * m] + x[2 * m + 1] * x[2 * m + 1];
++	if (lags <= 0 || !g_pq) return;
++	int32_t *work = (int32_t *)(void *)g_w, *xc = work + 2 * nfft;
++	uint32_t *wl = (uint32_t *)(xc + 2 * nfft), *lagmax = wl + nfft;
++	const int sx = nm_float_to_q(x, xc, 2 * n, 28);
++	if (sx == NM_Q_ZERO || sx == NM_Q_BAD) return;
++	for (int i = 2 * n; i < 2 * nfft; i++) xc[i] = 0;
++	/* 1 / E_int per lag (float bits; 0: no weight). E_int = E 2^(2 sx - 2): NoModem's "E > 1e-9" is E_int > thr. */
++	const float thr = ldexpf(1e-9f, 2 * sx - 2);
++	uint64_t e = 0;
++	for (int m = 0; m < CS_PSS_LEN - 1; m++) e += sq4(xc, m);
+ 	for (int l = 0; l < lags; l++) {
+-		const float *e = x + 2 * (l + CS_PSS_LEN - 1);
+-		energy += e[0] * e[0] + e[1] * e[1];
+-		inv_e[l] = energy > 1e-9f ? 1.0f / (energy * (float)nfft * (float)nfft) : 0.0f;
+-		energy -= x[2 * l] * x[2 * l] + x[2 * l + 1] * x[2 * l + 1];
++		e += sq4(xc, l + CS_PSS_LEN - 1);
++		const float ef = (float)e;
++		uint32_t bits = 0;
++		if (ef > thr) {
++			const float r = 1.0f / ef;
++			memcpy(&bits, &r, sizeof(bits));
++		}
++		wl[l] = bits;
++		e -= sq4(xc, l);
++	}
++	nm_fft_q(xc);
++	uint32_t top = 0;
++	for (int i = 0; i < 2 * nfft; i++) {
++		const uint32_t a = xc[i] < 0 ? 0u - (uint32_t)xc[i] : (uint32_t)xc[i];
++		if (a > top) top = a;
++	}
++	if (!top) return;
++	const int sxn = __builtin_clz(top) - 3; /* top << sxn in [2^28, 2^29) */
++	for (int k = 0; k < nfft; k++) {
++		xc[2 * k] = (int32_t)((uint32_t)xc[2 * k] << sxn);
++		xc[2 * k + 1] = -(int32_t)((uint32_t)xc[2 * k + 1] << sxn);
++	}
++	/* The weights. W = Wq 2^-c (c = sx + sxn + g_sp - 52: nm_fft_q divides by 2^10 twice, mulh by 2^32), and
++	 * 1 / (E N^2) = 2^(2 sx - 22) / E_int. With 1 / E_int = g 2^(ex - 158) (g: the mantissa << 8, ex: the float
++	 * exponent): u = (|Wq|^2 g 2^-32) 2^-sh, sh = 126 - t - ex, t = PSS_K - 2 c + 2 sx - 22. Stored: g | (sh + 32). */
++	const int c = sx + sxn + g_sp - 52, t = PSS_K - 2 * c + 2 * sx - 22;
++	for (int l = 0; l < lags; l++) {
++		const uint32_t b = wl[l];
++		int sh = 126 - t - (int)(b >> 23);
++		if (!b || sh > 63) {
++			wl[l] = 0;
++			continue;
++		}
++		if (sh < -32) sh = -32; /* only for a lag far below the rounding noise */
++		wl[l] = ((b & 0x7fffffu) | 0x800000u) << 8 | (uint32_t)(sh + 32);
+ 	}
+-	memset(lagmax, 0, sizeof(float) * lags);
+-	float best[3][2 * nshift + 1] = {{0}};
++	memset(lagmax, 0, sizeof(uint32_t) * lags);
++	uint64_t bu[3][2 * nshift + 1] = {{0}};
+ 	int at[3][2 * nshift + 1] = {{0}};
+ 	for (int r = 0; r < 3; r++) {
+-		const float *p = g_p + 2 * nfft * r;
++		const int32_t *p = g_pq + 2 * nfft * r;
+ 		for (int s = -shifts; s <= shifts; s++) {
+-			/* |IFFT(X conj(Q))| = |FFT(conj(X) Q)|, Q = P moved by the offset. */
++			/* |IFFT(X conj(Q))| = |FFT(conj(X) Q)|, Q = P moved by the offset. mulh rounds down: +1 where two add. */
+ 			const int shift = g_dir * s * bins_per_shift;
+ 			for (int k = 0; k < nfft; k++) {
+-				const float *q = p + 2 * ((k - shift) & (nfft - 1));
+-				work[2 * k] = xc[2 * k] * q[0] - xc[2 * k + 1] * q[1];
+-				work[2 * k + 1] = xc[2 * k] * q[1] + xc[2 * k + 1] * q[0];
++				const int32_t *q = p + 2 * ((k - shift) & (nfft - 1));
++				const int32_t xr = xc[2 * k], xi = xc[2 * k + 1];
++				work[2 * k] = mulh(xr, q[0]) - mulh(xi, q[1]);
++				work[2 * k + 1] = mulh(xr, q[1]) + mulh(xi, q[0]) + 1;
+ 			}
+-			fft1024_fwd(work);
+-			float b = 0;
++			nm_fft_q(work);
++			uint64_t b = 0;
+ 			int bl = 0;
+ 			for (int l = 0; l < lags; l++) {
+-				const float v = (work[2 * l] * work[2 * l] + work[2 * l + 1] * work[2 * l + 1]) * inv_e[l];
+-				if (v > lagmax[l]) lagmax[l] = v;
+-				if (v > b) b = v, bl = l;
++				const int32_t wr = work[2 * l], wi = work[2 * l + 1];
++				const uint64_t w2 = (uint64_t)((int64_t)wr * wr) + (uint64_t)((int64_t)wi * wi);
++				const uint32_t g = wl[l] & 0xffffff00u;
++				const int sh = (int)(wl[l] & 0xffu) - 32;
++				const uint64_t pr = (uint64_t)(uint32_t)(w2 >> 32) * g + (((uint64_t)(uint32_t)w2 * g) >> 32);
++				const uint64_t u = sh >= 0 ? pr >> sh : pr >> (64 + sh) ? UINT64_MAX : pr << -sh;
++				const uint32_t lm = u >> (PSS_K - 30 + 32) ? UINT32_MAX : (uint32_t)(u >> (PSS_K - 30));
++				if (lm > lagmax[l]) lagmax[l] = lm;
++				if (u > b) b = u, bl = l;
+ 			}
+-			best[r][s + nshift] = b;
++			bu[r][s + nshift] = b;
+ 			at[r][s + nshift] = bl;
+ 		}
+ 	}
+-	double floor_sum = 0;
++	float best[3][2 * nshift + 1];
++	for (int r = 0; r < 3; r++)
++		for (int s = 0; s < 2 * nshift + 1; s++) best[r][s] = ldexpf((float)bu[r][s], -PSS_K);
++	uint64_t floor_sum = 0;
+ 	for (int l = 0; l < lags; l++) floor_sum += lagmax[l];
+-	hit->floor = (float)(floor_sum / lags);
++	hit->floor = ldexpf((float)floor_sum / (float)lags, -30);
+ 	int br = 0, bs = 0;
+ 	for (int r = 0; r < 3; r++)
+ 		for (int s = 0; s < 2 * nshift + 1; s++)
+@@ -183,16 +267,25 @@ void pss_search(const float *x, int n, int shifts, struct pss_hit *hit)
+ 	hit->best = br;
+ }
+ 
+-/* The 4 block sums of x[lag..] against reference r turned by cfo. */
+-static float block_sums(const float *x, int nid2, float cfo, float s[nblk][2])
++/* Reference nid2 turned by cfo. C5 port: made once per offset, not in every block_sums call (cosf and
++ * sinf are slow without an FPU); the same arithmetic, so the same results. */
++static void turn_ref(int nid2, float cfo, float p[CS_PSS_LEN][2])
++{
++	for (int m = 0; m < CS_PSS_LEN; m++) {
++		const float a = two_pi * cfo * (float)m / CS_FS, c = cosf(a), sn = sinf(a);
++		p[m][0] = g_ref[nid2][m][0] * c - g_ref[nid2][m][1] * sn;
++		p[m][1] = g_ref[nid2][m][0] * sn + g_ref[nid2][m][1] * c;
++	}
++}
++
++/* The 4 block sums of x[lag..] against the turned reference p. */
++static float block_sums(const float *x, const float p[CS_PSS_LEN][2], float s[nblk][2])
+ {
+ 	float energy = 0;
+ 	for (int b = 0; b < nblk; b++) {
+ 		float re = 0, im = 0;
+ 		for (int m = b * CS_PSS_LEN / nblk; m < (b + 1) * CS_PSS_LEN / nblk; m++) {
+-			const float a = two_pi * cfo * (float)m / CS_FS, c = cosf(a), sn = sinf(a);
+-			const float pr = g_ref[nid2][m][0] * c - g_ref[nid2][m][1] * sn;
+-			const float pi = g_ref[nid2][m][0] * sn + g_ref[nid2][m][1] * c;
++			const float pr = p[m][0], pi = p[m][1];
+ 			const float xr = x[2 * m], xi = x[2 * m + 1];
+ 			re += xr * pr + xi * pi; /* x conj(p) */
+ 			im += xi * pr - xr * pi;
+@@ -215,10 +308,11 @@ void pss_refine(const float *x, int n, struct pss_cand *c)
+ {
+ 	const float dt = (float)(CS_PSS_LEN / nblk) / CS_FS;
+ 	int best = -1;
+-	float bm = 0, s[nblk][2];
++	float bm = 0, s[nblk][2], p[CS_PSS_LEN][2];
++	turn_ref(c->nid2, c->cfo_hz, p);
+ 	for (int l = c->pos - 2; l <= c->pos + 2; l++) {
+ 		if (l < 0 || l + CS_PSS_LEN > n) continue;
+-		const float m = block_metric(s, block_sums(x + 2 * l, c->nid2, c->cfo_hz, s));
++		const float m = block_metric(s, block_sums(x + 2 * l, p, s));
+ 		if (m > bm) bm = m, best = l;
+ 	}
+ 	if (best < 0) {
+@@ -226,22 +320,24 @@ void pss_refine(const float *x, int n, struct pss_cand *c)
+ 		return;
+ 	}
+ 	for (int it = 0; it < 2; it++) {
+-		(void)block_sums(x + 2 * best, c->nid2, c->cfo_hz, s);
++		(void)block_sums(x + 2 * best, p, s);
+ 		float re = 0, im = 0;
+ 		for (int b = 0; b + 1 < nblk; b++) {
+ 			re += s[b + 1][0] * s[b][0] + s[b + 1][1] * s[b][1];
+ 			im += s[b + 1][1] * s[b][0] - s[b + 1][0] * s[b][1];
+ 		}
+ 		c->cfo_hz += atan2f(im, re) / (two_pi * dt);
+-		c->metric = block_metric(s, block_sums(x + 2 * best, c->nid2, c->cfo_hz, s));
++		turn_ref(c->nid2, c->cfo_hz, p);
++		c->metric = block_metric(s, block_sums(x + 2 * best, p, s));
+ 	}
+ 	c->pos = best;
+ }
+ 
+ float cs_pss_peak(const float *x, int n, int nid2, float cfo_hz)
+ {
+-	float s[nblk][2], best = 0;
+-	for (int l = 0; l + CS_PSS_LEN <= n; l++) best = fmaxf(best, block_metric(s, block_sums(x + 2 * l, nid2, cfo_hz, s)));
++	float s[nblk][2], p[CS_PSS_LEN][2], best = 0;
++	turn_ref(nid2, cfo_hz, p);
++	for (int l = 0; l + CS_PSS_LEN <= n; l++) best = fmaxf(best, block_metric(s, block_sums(x + 2 * l, p, s)));
+ 	return best;
+ }
+ 
+diff --git a/main/nomodem/sss.c b/main/nomodem/sss.c
+index 524d711..58e1c61 100644
+--- a/main/nomodem/sss.c
++++ b/main/nomodem/sss.c
+@@ -1,6 +1,9 @@
+ /* SPDX-License-Identifier: AGPL-3.0-or-later */
+ /* SSS detection (36.211 6.11.2): the 62 tones of the symbol before the PSS (by layout), against the PSS's tones as
+- * the channel; every group and frame half. Plain C. */
++ * the channel; every group and frame half. Plain C.
++ * C5 port (the same results to float rounding): tones() takes the offset out of the samples once and
++ * the tones from a table, and the 336 group correlations come from 279 partial sums. NoModem's version used a cosf
++ * and a sinf for each tone and sample and made every sequence again: about 0.6 s per call on the C5 (no FPU). */
+ #include <math.h>
+ #include <string.h>
+ 
+@@ -22,12 +25,20 @@ static void msequences(int8_t s[31], int8_t c[31], int8_t z[31])
+ 	for (int i = 0; i < 31; i++) s[i] = 1 - 2 * xs[i], c[i] = 1 - 2 * xc[i], z[i] = 1 - 2 * xz[i];
+ }
+ 
++/* m0 and m1 of group nid1 (36.211 table 6.11.2.1-1). */
++static void sss_m(int nid1, int *m0, int *m1)
++{
++	const int q1 = nid1 / 30, q = (nid1 + q1 * (q1 + 1) / 2) / 30, m = nid1 + q * (q + 1) / 2;
++	*m0 = m % 31;
++	*m1 = (*m0 + m / 31 + 1) % 31;
++}
++
+ void cs_sss_values(int nid1, int nid2, int sf, int8_t d[62])
+ {
+ 	int8_t s[31], c[31], z[31];
+ 	msequences(s, c, z);
+-	const int q1 = nid1 / 30, q = (nid1 + q1 * (q1 + 1) / 2) / 30, m = nid1 + q * (q + 1) / 2;
+-	const int m0 = m % 31, m1 = (m0 + m / 31 + 1) % 31;
++	int m0, m1;
++	sss_m(nid1, &m0, &m1);
+ 	for (int n = 0; n < 31; n++) {
+ 		const int s0 = s[(n + m0) % 31], s1 = s[(n + m1) % 31];
+ 		const int c0 = c[(n + nid2) % 31], c1 = c[(n + nid2 + 3) % 31];
+@@ -37,22 +48,41 @@ void cs_sss_values(int nid1, int nid2, int sf, int8_t d[62])
+ 	}
+ }
+ 
+-/* The 62 tones of the symbol whose useful part starts at t (samples, fractional), offset removed. */
++/* The 62 tones of the symbol whose useful part starts at t (samples, fractional), offset removed:
++ * y[k] = sum_m x[i0 + m] e^{-j 2 pi (f_k + cfo) (m + frac) / CS_FS}, frac = i0 - t.
++ * The offset comes out of the samples first (u). Tone n (n x 15 kHz = n x 3/200 of CS_FS) at sample m is then entry
++ * (3 n m) mod 200 of the table; the tones +n and -n share the sums A = sum u cos, B = sum u sin (A - jB and A + jB);
++ * last, each tone turns by its frac part. */
+ static bool tones(const float *x, int n, float t, float cfo, float y[62][2])
+ {
+ 	const int i0 = (int)lroundf(t);
+ 	if (i0 < 0 || i0 + CS_PSS_LEN > n) return false;
+-	for (int k = 0; k < 62; k++) {
+-		const float f = (cs_tone_hz(k) + cfo) / CS_FS;
+-		float re = 0, im = 0;
+-		for (int m = 0; m < CS_PSS_LEN; m++) {
+-			const float a = -two_pi * f * ((float)(i0 + m) - t), c = cosf(a), s = sinf(a);
+-			const float xr = x[2 * (i0 + m)], xi = x[2 * (i0 + m) + 1];
+-			re += xr * c - xi * s;
+-			im += xr * s + xi * c;
++	const float frac = (float)i0 - t;
++	float u[CS_PSS_LEN][2];
++	for (int m = 0; m < CS_PSS_LEN; m++) {
++		const float a = -two_pi * (cfo / CS_FS) * ((float)m + frac), c = cosf(a), s = sinf(a);
++		const float xr = x[2 * (i0 + m)], xi = x[2 * (i0 + m) + 1];
++		u[m][0] = xr * c - xi * s;
++		u[m][1] = xr * s + xi * c;
++	}
++	for (int p = 1; p <= 31; p++) {
++		float ar = 0, ai = 0, br = 0, bi = 0;
++		for (int m = 0, j = 0; m < CS_PSS_LEN; m++) {
++			const float c = cs_tone_table[2 * j], s = cs_tone_table[2 * j + 1];
++			ar += u[m][0] * c;
++			ai += u[m][1] * c;
++			br += u[m][0] * s;
++			bi += u[m][1] * s;
++			j += 3 * p;
++			if (j >= 200) j -= 200;
+ 		}
+-		y[k][0] = re;
+-		y[k][1] = im;
++		const float a = -two_pi * (15000.0f / CS_FS) * (float)p * frac, c = cosf(a), s = sinf(a);
++		const float pr = ar + bi, pi = ai - br; /* +p: A - jB, then e^{ja} */
++		const float mr = ar - bi, mi = ai + br; /* -p: A + jB, then e^{-ja} */
++		y[30 + p][0] = pr * c - pi * s;
++		y[30 + p][1] = pr * s + pi * c;
++		y[31 - p][0] = mr * c + mi * s;
++		y[31 - p][1] = mi * c - mr * s;
+ 	}
+ 	return true;
+ }
+@@ -60,7 +90,9 @@ static bool tones(const float *x, int n, float t, float cfo, float y[62][2])
+ void sss_detect(const float *x, int n, const struct pss_cand *pss, struct sss_hit *hit)
+ {
+ 	float h[62][2], y[62][2], zr[62], zi[62];
++	int8_t s[31], c[31], z[31];
+ 	memset(hit, 0, sizeof(*hit));
++	msequences(s, c, z);
+ 	if (!tones(x, n, (float)pss->pos, pss->cfo_hz, h)) return;
+ 	for (int k = 0; k < 62; k++) { /* H = Y conj(d) */
+ 		float dr, di;
+@@ -78,12 +110,52 @@ void sss_detect(const float *x, int n, const struct pss_cand *pss, struct sss_hi
+ 			energy += zr[k] * zr[k] + zi[k] * zi[k];
+ 		}
+ 		if (energy <= 0) continue;
++		/* d[2n] = s(n + a) c0(n) and d[2n+1] = s(n + b) c1(n) z(n + e), with (a, b, e) = (m0, m1, m0 % 8) in
++		 * subframe 0 and (m1, m0, m1 % 8) in subframe 5 (cs_sss_values). The c signs go into the tones once (ze, zo);
++		 * then even[a] = sum_n s(n + a) ze(n) and odd[b][e] = sum_n s(n + b) z(n + e) zo(n); a group is
++		 * even[a] + odd[b][e]. */
++		float ze[31][2], zo[31][2], even[31][2], odd[31][8][2];
++		for (int k = 0; k < 31; k++) {
++			const float g0 = c[(k + pss->nid2) % 31], g1 = c[(k + pss->nid2 + 3) % 31];
++			ze[k][0] = g0 * zr[2 * k];
++			ze[k][1] = g0 * zi[2 * k];
++			zo[k][0] = g1 * zr[2 * k + 1];
++			zo[k][1] = g1 * zi[2 * k + 1];
++		}
++		for (int a = 0; a < 31; a++) {
++			float re = 0, im = 0;
++			for (int k = 0, j = a; k < 31; k++, j = j == 30 ? 0 : j + 1)
++				if (s[j] > 0)
++					re += ze[k][0], im += ze[k][1];
++				else
++					re -= ze[k][0], im -= ze[k][1];
++			even[a][0] = re;
++			even[a][1] = im;
++		}
++		for (int e = 0; e < 8; e++) {
++			float w[31][2];
++			for (int k = 0; k < 31; k++) {
++				const float g = z[(k + e) % 31];
++				w[k][0] = g * zo[k][0];
++				w[k][1] = g * zo[k][1];
++			}
++			for (int b = 0; b < 31; b++) {
++				float re = 0, im = 0;
++				for (int k = 0, j = b; k < 31; k++, j = j == 30 ? 0 : j + 1)
++					if (s[j] > 0)
++						re += w[k][0], im += w[k][1];
++					else
++						re -= w[k][0], im -= w[k][1];
++				odd[b][e][0] = re;
++				odd[b][e][1] = im;
++			}
++		}
+ 		for (int nid1 = 0; nid1 < 168; nid1++) {
++			int m0, m1;
++			sss_m(nid1, &m0, &m1);
+ 			for (int sf = 0; sf < 2; sf++) {
+-				int8_t d[62];
+-				cs_sss_values(nid1, pss->nid2, sf, d);
+-				float re = 0, im = 0;
+-				for (int k = 0; k < 62; k++) re += d[k] * zr[k], im += d[k] * zi[k];
++				const int a = sf ? m1 : m0, b = sf ? m0 : m1, e = a % 8;
++				const float re = even[a][0] + odd[b][e][0], im = even[a][1] + odd[b][e][1];
+ 				const float v = (re * re + im * im) / (62.0f * energy);
+ 				if (v > hit->metric) {
+ 					hit->second = hit->metric;
+diff --git a/main/nomodem/synth.c b/main/nomodem/synth.c
+index c285ba3..5b2f254 100644
+--- a/main/nomodem/synth.c
++++ b/main/nomodem/synth.c
+@@ -9,7 +9,9 @@ void cs_sss_values(int nid1, int nid2, int sf, int8_t d[62]);
+ void cs_synth_words(uint32_t *words, int n, int at, int pci, int sf, float cfo_hz, float amp, float noise,
+ 		    uint32_t *seed)
+ {
+-	const int cp = 75, len = 1067, lead = 1067 + 75; /* 16 MS/s: CP 4.7 us, symbol 66.7 us */
++	/* C5 port: from CS_RAW_HZ. CP 4.7 us, symbol 66.7 us */
++	const int cp = (int)lroundf(CS_RAW_HZ * 4.6875e-6f), len = (int)lroundf(CS_RAW_HZ / 15000.0f);
++	const int lead = (int)lroundf(CS_RAW_HZ * 71.354e-6f);
+ 	const float two_pi = 6.28318530718f, g = amp / sqrtf(62.0f);
+ 	int8_t sss[62];
+ 	cs_sss_values(pci / 3, pci % 3, sf ? 1 : 0, sss);
