@@ -1,4 +1,5 @@
-Changes to ESP-SDR (https://github.com/ESPARGOS/esp-sdr, commit 3ab3b65) for the scanner.
+Changes to ESP-SDR (https://github.com/ESPARGOS/esp-sdr, commit 3ab3b65) for the scanner, and a correction of the
+manual gain of the ESP32-C5 (main/common/burst_gain.h and its test).
 December 2026, 14sea.
 SPDX-License-Identifier: GPL-3.0-or-later
 
@@ -18,6 +19,38 @@ index bb82010..2fec4f4 100644
  if(IDF_TARGET STREQUAL "esp32s31")
      list(APPEND sources "${target_dir}/s31_fft_rnd.S" "${target_dir}/s31_unpack.S")
      list(APPEND fragments "${target_dir}/linker.lf")
+diff --git a/main/common/burst_gain.h b/main/common/burst_gain.h
+index 58b5530..3ea0bfa 100644
+--- a/main/common/burst_gain.h
++++ b/main/common/burst_gain.h
+@@ -57,6 +57,19 @@ static bool gain_applied = true;
+ static void gain_write(unsigned manual, unsigned index) {
+     force_rx_gain(manual, index, 0);
+ }
++/* The force pulse alone now and then leaves the C5 receiver at another, usually higher gain
++ * than the forced index, until the next force (seen on rev v1.0 and v1.2, at 2.4 and 5 GHz,
++ * with or without a retune). Rewriting the index while the force bit stays high makes the
++ * receiver load it. The index is bits 24..31; H2's Bluetooth API triggers its update the
++ * same way (index+1, then index). */
++static void gain_reload(unsigned index) {
++    unsigned other = index ? index - 1u : 1u;
++    uint32_t held = REG_READ(BURST_GAIN_REG) & 0x00ffffffu;
++    REG_WRITE(BURST_GAIN_REG, held | (other << 24));
++    esp_rom_delay_us(2);
++    REG_WRITE(BURST_GAIN_REG, held | (index << 24));
++    esp_rom_delay_us(2);
++}
+ #endif
+ static void gain_apply(void) {
+     bool manual = gain_mode == GAIN_MANUAL;
+@@ -83,6 +96,7 @@ static void gain_apply(void) {
+     bt_rx_force(1);
+ #elif CONFIG_IDF_TARGET_ESP32C5
+     rx_gain_force(gain_write, manual, gain_code);
++    if (manual) gain_reload(gain_code);
+ #else
+     force_rx_gain(manual, gain_code, 0);
+ #endif
 diff --git a/main/common/spectrum.c b/main/common/spectrum.c
 index 6abfbf9..d1c1070 100644
 --- a/main/common/spectrum.c
@@ -91,3 +124,39 @@ index e083dfa..1ed5207 100644
  #ifdef RING_PROBE
      if (ring_probe_command(line)) return;
  #endif
+diff --git a/tests/test_burst_gain.py b/tests/test_burst_gain.py
+index a2b06c9..cca6a38 100644
+--- a/tests/test_burst_gain.py
++++ b/tests/test_burst_gain.py
+@@ -20,18 +20,30 @@ void esp_rom_delay_us(uint32_t us) { assert(us == 2); }
+ void force_rx_gain(unsigned force, unsigned gain, unsigned unused) { forced=force; selected=gain; }
+ static void reply(const char *s) { snprintf(response,sizeof(response),"%s",s); }
+ #define REG_READ(address) ((forced << 23)|(mock_maximum << 8))
++static uint32_t written[2];
++static unsigned writes;
++#define REG_WRITE(address, value) (written[writes++ & 1u] = (value))
+ #include "HEADER"
+ int main(void) {
+  gain_apply(); assert(forced==0);
+  assert(gain_command("GAIN?")); assert(strstr(response,"GAIN HARDWARE -1"));
+  assert(gain_command("GAIN MANUAL 23")); assert(forced==1 && selected==23);
++#if CONFIG_IDF_TARGET_ESP32C5
++ /* C5: after the force pulse the index is rewritten with the force bit held high,
++  * a neighbouring index first so that the final write is a change. */
++ assert(writes==2);
++ assert(written[0]==((22u<<24)|(1u<<23)|(76u<<8)) && written[1]==((23u<<24)|(1u<<23)|(76u<<8)));
++#else
++ assert(writes==0);
++#endif
+  assert(gain_command("GAIN?")); assert(strstr(response,"GAIN MANUAL 23"));
+  assert(!gain_command("GAIN AUTO")); assert(forced==1 && selected==23);
+  assert(!gain_command("GAIN MANUAL 99")); assert(selected==23);
+  assert(gain_command("GAIN MANUAL 76")); assert(selected==76);
+  assert(!gain_command("GAIN MANUAL 77")); assert(selected==76);
+  mock_maximum=71; assert(!gain_command("GAIN MANUAL 72"));
+- assert(gain_command("GAIN HARDWARE")); assert(forced==0);
++ writes=0; assert(gain_command("GAIN HARDWARE")); assert(forced==0);
++ assert(writes==0); /* releasing the force rewrites nothing */
+  assert(gain_command("GAIN?")); assert(strstr(response,"GAIN HARDWARE -1"));
+  return 0;
+ }

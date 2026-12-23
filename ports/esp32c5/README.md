@@ -18,7 +18,7 @@ ESP-SDR stay available.
 
 ## Tests
 
-All tests used one ESP32-C5 board (chip revision v1.2) with an external antenna.
+All tests of the scanner used one ESP32-C5 board (chip revision v1.2) with an external antenna.
 
 | Item | Result |
 | --- | --- |
@@ -137,6 +137,26 @@ Make sure that your local rules let you receive LTE broadcast signals.
   a second SRAM bank.
 - The clock of the board gives the start time of each subframe. The MIB and SIB1 are captured at the correct time.
 
+## Correction of the manual gain
+
+`esp-sdr.patch` also corrects an error of ESP-SDR on the ESP32-C5. ESP-SDR sets the manual gain again after each change
+of the frequency. Sometimes the receiver then uses a different gain, usually a higher gain, until ESP-SDR sets the gain
+again. `GAIN?` and the gain field of the samples do not show this error.
+
+With the correction, ESP-SDR writes the gain number two more times: first a different number, then the correct number.
+
+We compared the two methods on our board, near 2.1 GHz. After each setting, we read the gain back from the receiver:
+
+| Gain number | Without the correction | With the correction |
+| --- | --- | --- |
+| 62 | 14 errors in 210000 settings | 0 errors in 210000 settings |
+| 48 | 156 errors in 50000 settings | 0 errors in 50000 settings |
+| 40, 32 and 24 | 5 errors in 149000 settings | 0 errors in 151000 settings |
+
+During an error, the level of the samples was approximately 6 dB to 38 dB too high. The errors occur in groups, thus a
+different test can give different numbers. An earlier test used four boards (chip revisions v1.0 and v1.2, 2.4 GHz and
+5 GHz). It gave 476 errors in approximately 300000 settings without the correction, and 0 errors with it.
+
 ## Limits
 
 - On our board, the 2.4 GHz receiver operates from approximately 2080 MHz to 2690 MHz. This range contains the LTE bands
@@ -150,7 +170,7 @@ Make sure that your local rules let you receive LTE broadcast signals.
 | File | Contents |
 | --- | --- |
 | `build.sh` | Gets ESP-SDR, copies the files, applies the patches, builds the firmware |
-| `esp-sdr.patch` | Changes to ESP-SDR (27 lines) |
+| `esp-sdr.patch` | Changes to ESP-SDR for the scanner (27 lines), and the correction of the manual gain (14 lines and a test) |
 | `nomodem.patch` | Changes to the files of NoModem that the port uses (December 2026) |
 | `src/` | New files for the ESP32-C5 |
 
